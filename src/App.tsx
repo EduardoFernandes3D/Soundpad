@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { FolderClosed, Mic } from "lucide-react";
+import { FolderClosed } from "lucide-react";
 import { BottomBar } from "./components/BottomBar";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SoundpadPage } from "./pages/SoundpadPage";
+import { VoicePage } from "./pages/VoicePage";
 import { useAudio } from "./lib/useAudio";
 import { useSounds } from "./lib/useSounds";
 
@@ -35,9 +36,7 @@ export function App() {
       <main className="main">
         <div className="content">
         {page === "soundpad" && <SoundpadPage audio={audio} sounds={sounds} />}
-        {page === "voz" && (
-          <PlaceholderPage icon={Mic} title="Voz e autotune" text="Efeitos de voz e o autotune chegam na fase 4." />
-        )}
+        {page === "voz" && <VoicePage audio={audio} />}
         {page === "biblioteca" && (
           <PlaceholderPage icon={FolderClosed} title="Biblioteca" text="Pastas, busca e favoritos chegam na fase 5." />
         )}

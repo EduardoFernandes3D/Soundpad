@@ -6,12 +6,14 @@ import type {
   EngineStatus,
   HotkeyPatch,
   ImportResult,
+  Key,
   LevelsPatch,
   LibraryState,
   PlayOptions,
   Settings,
   Snapshot,
   SoundEntry,
+  VoiceSettings,
 } from "./types";
 
 /** Drag-and-drop of files onto the window. */
@@ -47,6 +49,14 @@ export interface Backend {
   setHotkeySettings(patch: HotkeyPatch): Promise<Snapshot>;
   /** Rejects with the reason when a shortcut can't be used. */
   checkHotkey(accelerator: string): Promise<void>;
+
+  setVoice(voice: VoiceSettings): Promise<Settings>;
+  saveVoicePreset(name: string): Promise<Settings>;
+  deleteVoicePreset(name: string): Promise<Settings>;
+  /** "Detectar pela música": forget what was heard, then call `detectKey` a few seconds later. */
+  startKeyDetection(): Promise<void>;
+  /** null = not enough notes heard to tell. */
+  detectKey(): Promise<Key | null>;
 }
 
 export const SOUND_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "aif", "aiff", "opus"];
@@ -77,6 +87,11 @@ async function tauriBackend(): Promise<Backend> {
     pauseHotkeys: (paused) => invoke("pause_hotkeys", { paused }),
     setHotkeySettings: (patch) => invoke("set_hotkey_settings", { patch }),
     checkHotkey: (accelerator) => invoke("check_hotkey", { accelerator }),
+    setVoice: (voice) => invoke("set_voice", { voice }),
+    saveVoicePreset: (name) => invoke("save_voice_preset", { name }),
+    deleteVoicePreset: (name) => invoke("delete_voice_preset", { name }),
+    startKeyDetection: () => invoke("start_key_detection"),
+    detectKey: () => invoke("detect_key"),
     pickSoundFiles: async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const picked = await open({

@@ -10,7 +10,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use soundpad_audio::{AudioEngine, DeviceList, DeviceSelection, EngineStatus, PlayOptions, Route};
+use soundpad_audio::{
+    AudioEngine, DeviceList, DeviceSelection, EngineStatus, Key, PlayOptions, Route, VoiceSettings,
+};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -49,6 +51,7 @@ impl AppState {
             engine.set_master_volume(s.master_volume);
             engine.set_monitor_volume(s.monitor_volume);
             engine.set_monitor_enabled(s.monitor_enabled);
+            engine.set_voice(&clean_voice(s.voice));
         }
     }
 
@@ -221,6 +224,81 @@ fn set_levels(patch: LevelsPatch, state: State<'_, AppState>) -> Settings {
     state.apply_levels(&settings);
     state.persist(&settings);
     settings
+}
+
+// ── voice ────────────────────────────────────────────────────────────────────
+
+/// Keeps sliders in range whatever the UI (or a hand-edited settings file) sends.
+fn clean_voice(mut v: VoiceSettings) -> VoiceSettings {
+    let unit = |x: f32| {
+        if x.is_finite() {
+            x.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    v.strength = unit(v.strength);
+    v.humanize = unit(v.humanize);
+    v.mix = unit(v.mix);
+    v.voice_pitch = if v.voice_pitch.is_finite() {
+        v.voice_pitch.clamp(-12.0, 12.0)
+    } else {
+        0.0
+    };
+    v.key.root %= 12;
+    v
+}
+
+/// Live change from the Voz screen or the Soundpad header.
+#[tauri::command]
+fn set_voice(voice: VoiceSettings, state: State<'_, AppState>) -> Settings {
+    let settings = {
+        let mut s = state.settings.lock().expect("settings lock");
+        s.voice = clean_voice(voice);
+        s.clone()
+    };
+    state.apply_levels(&settings);
+    state.persist(&settings);
+    settings
+}
+
+/// "Salvar como…" (same name replaces).
+#[tauri::command]
+fn save_voice_preset(name: String, state: State<'_, AppState>) -> Settings {
+    let settings = {
+        let mut s = state.settings.lock().expect("settings lock");
+        s.save_voice_preset(&name);
+        s.clone()
+    };
+    state.persist(&settings);
+    settings
+}
+
+#[tauri::command]
+fn delete_voice_preset(name: String, state: State<'_, AppState>) -> Settings {
+    let settings = {
+        let mut s = state.settings.lock().expect("settings lock");
+        s.voice_presets.retain(|p| p.name != name);
+        s.clone()
+    };
+    state.persist(&settings);
+    settings
+}
+
+/// "Detectar pela música", step 1: forget what was heard so far.
+#[tauri::command]
+fn start_key_detection(state: State<'_, AppState>) {
+    if let Ok(engine) = state.engine.lock() {
+        engine.clear_pitch_histogram();
+    }
+}
+
+/// Step 2, a few seconds later: the key that best fits the notes heard
+/// (`None` = not enough singing or music to tell).
+#[tauri::command]
+fn detect_key(state: State<'_, AppState>) -> Option<Key> {
+    let histogram = state.engine.lock().ok()?.pitch_histogram();
+    soundpad_audio::detect_key(&histogram)
 }
 
 /// Re-scans devices (e.g. after installing VB-Cable) and restarts audio.
@@ -496,7 +574,12 @@ pub fn run() {
             stop_all,
             pause_hotkeys,
             set_hotkey_settings,
-            check_hotkey
+            check_hotkey,
+            set_voice,
+            save_voice_preset,
+            delete_voice_preset,
+            start_key_detection,
+            detect_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running SoundPad");

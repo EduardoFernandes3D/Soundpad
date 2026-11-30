@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use soundpad_audio::{DeviceList, DeviceSelection};
+use soundpad_audio::{DeviceList, DeviceSelection, VoiceSettings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,6 +24,17 @@ pub struct Settings {
     pub hotkeys_enabled: bool,
     /// Global shortcut for "Parar tudo".
     pub stop_all_hotkey: Option<String>,
+    /// "Processamento de voz": the effect currently in use.
+    pub voice: VoiceSettings,
+    /// Named voice setups from "Salvar como…".
+    pub voice_presets: Vec<VoicePreset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoicePreset {
+    pub name: String,
+    pub voice: VoiceSettings,
 }
 
 impl Default for Settings {
@@ -36,6 +47,8 @@ impl Default for Settings {
             monitor_volume: 0.8,
             hotkeys_enabled: true,
             stop_all_hotkey: Some("Ctrl+Alt+Shift+0".into()),
+            voice: VoiceSettings::default(),
+            voice_presets: Vec::new(),
         }
     }
 }
@@ -59,6 +72,26 @@ impl Settings {
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         fs::rename(tmp, path)
+    }
+
+    /// Saves the current voice setup under `name`, replacing a preset with the same name.
+    pub fn save_voice_preset(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let preset = VoicePreset {
+            name: name.to_string(),
+            voice: self.voice,
+        };
+        match self
+            .voice_presets
+            .iter_mut()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+        {
+            Some(existing) => *existing = preset,
+            None => self.voice_presets.push(preset),
+        }
     }
 
     /// Devices to actually open: saved ones if they still exist, otherwise sensible picks.
@@ -96,6 +129,24 @@ pub fn settings_path(config_dir: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_presets_replace_by_name_and_old_files_still_load() {
+        let mut s = Settings::default();
+        s.voice.strength = 1.0;
+        s.save_voice_preset("Rap");
+        s.voice.strength = 0.3;
+        s.save_voice_preset(" rap ");
+        s.save_voice_preset("   ");
+        assert_eq!(s.voice_presets.len(), 1);
+        assert_eq!(s.voice_presets[0].voice.strength, 0.3);
+
+        // A settings file from phase 3 has no voice fields.
+        let old: Settings = serde_json::from_str(r#"{"micGain":1.5}"#).unwrap();
+        assert_eq!(old.mic_gain, 1.5);
+        assert_eq!(old.voice, VoiceSettings::default());
+        assert!(old.voice_presets.is_empty());
+    }
     use soundpad_audio::{DeviceInfo, Direction};
 
     fn dev(id: &str, direction: Direction, default: bool, cable: bool) -> DeviceInfo {

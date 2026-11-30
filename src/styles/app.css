@@ -1188,3 +1188,406 @@ button.empty-sounds:hover {
   min-width: 56px;
   text-align: center;
 }
+
+/* ── voice (phase 4) ────────────────────────────────────── */
+
+.page-header .avatar.off {
+  border-color: var(--raised);
+  background: var(--panel);
+  color: var(--text-3);
+}
+
+.effects {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+
+.effect {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 8px;
+  border: 1px solid var(--raised);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.effect:hover {
+  border-color: var(--track);
+  background: var(--raised);
+}
+
+.effect.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+/* Chosen but processing is off: outlined, so it is clear nothing is applied. */
+.effect.picked {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.quick-card {
+  display: grid;
+  grid-template-columns: 170px 1fr 200px;
+  gap: 28px;
+  align-items: start;
+}
+
+.quick-card.dim .quick-col:not(.graph) {
+  opacity: 0.45;
+}
+
+.quick-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quick-col .row,
+.slider-row .row,
+.key-card .row,
+.popover .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.quick-col .value,
+.slider-row .value {
+  color: var(--accent-text);
+  font-size: 13px;
+}
+
+.quick-col .slider {
+  margin-top: 12px;
+}
+
+.key-select {
+  width: 100%;
+  border-color: transparent;
+  background: var(--raised);
+}
+
+.pitch-graph {
+  position: relative;
+  height: 160px;
+  padding-left: 36px;
+}
+
+.pitch-graph.mini {
+  height: 44px;
+  padding-left: 0;
+}
+
+.pitch-graph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pitch-graph .grid {
+  stroke: var(--raised);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.pitch-graph .grid.dashed {
+  stroke-dasharray: 3 4;
+}
+
+.pitch-graph path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pitch-graph .corrected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.pitch-graph.mini .corrected {
+  stroke-width: 2;
+}
+
+.pitch-graph .sung {
+  stroke: var(--text-4);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+
+.pitch-graph .head {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 6;
+  vector-effect: non-scaling-stroke;
+}
+
+.pitch-labels {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 36px;
+}
+
+.pitch-labels span {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.voice-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.voice-head h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 34px;
+  letter-spacing: -0.02em;
+}
+
+.voice-head p {
+  margin: 4px 0 0;
+  color: var(--text-3);
+}
+
+.voice-toggle {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+}
+
+.preset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-select {
+  width: auto;
+  min-width: 190px;
+}
+
+.preset-select .current {
+  font-weight: 700;
+}
+
+.save-as {
+  position: relative;
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 280px;
+  padding: 16px;
+  border: 1px solid var(--track);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+.text-input {
+  padding: 9px 12px;
+  border: 1px solid var(--track);
+  border-radius: var(--radius);
+  background: var(--sidebar);
+  color: var(--text);
+  font: inherit;
+}
+
+.text-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.graph-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.graph-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.graph-top .mono {
+  font-size: 12px;
+}
+
+.switch-label {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.live-chip .dot {
+  background: var(--text-4);
+}
+
+.live-chip.on {
+  background: rgb(35 165 90 / 0.16);
+  color: var(--green);
+}
+
+.live-chip.on .dot {
+  background: var(--green);
+}
+
+.legend {
+  display: flex;
+  gap: 20px;
+  padding-left: 36px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 16px;
+  border-top: 3px solid var(--accent);
+}
+
+.legend i.sung {
+  border-top: 2px dashed var(--text-4);
+}
+
+.voice-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.key-card,
+.sliders-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.key-card .link:disabled {
+  color: var(--text-3);
+}
+
+.key-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.key-grid button {
+  padding: 8px 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.key-grid button:hover:not(:disabled) {
+  background: var(--track);
+}
+
+.key-grid button[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.key-grid.off button {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.listen-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform-origin: left;
+  animation: listen linear forwards;
+}
+
+@keyframes listen {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.key-card .hint,
+.sliders-card .hint {
+  margin: 0;
+}
+
+.slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slider-row strong {
+  font-size: 14px;
+}
+
+.slider-row.off {
+  opacity: 0.45;
+}
+
+.monitor-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.voice-toggle .hint {
+  margin-left: 10px;
+}

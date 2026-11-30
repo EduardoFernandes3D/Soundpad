@@ -12,6 +12,7 @@ pub mod dsp;
 pub mod engine;
 pub mod mixer;
 pub mod sounds;
+pub mod voice;
 
 pub use devices::{list_devices, DeviceInfo, DeviceList, Direction};
 pub use engine::{
@@ -19,3 +20,4 @@ pub use engine::{
 };
 pub use mixer::Route;
 pub use sounds::{decode_file, DecodeError, DecodedSound, SoundAnalysis};
+pub use voice::{detect_key, Key, PitchFrame, ScaleMode, VoiceEffect, VoiceSettings};

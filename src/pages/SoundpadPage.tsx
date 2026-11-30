@@ -1,5 +1,8 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, FileAudio, Mic, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, FileAudio, Mic, Plus, Search, X } from "lucide-react";
+import { EffectButtons } from "../components/EffectButtons";
+import { PitchGraph } from "../components/PitchGraph";
+import { Slider } from "../components/Slider";
 import { BarMeter } from "../components/Meters";
 import { Switch } from "../components/Switch";
 import { shortName } from "../components/DeviceSelect";
@@ -8,6 +11,8 @@ import { SoundEditor } from "../components/SoundEditor";
 import { formatLatency, percent } from "../lib/meter";
 import type { Audio } from "../lib/useAudio";
 import type { Sounds } from "../lib/useSounds";
+import type { Key } from "../lib/types";
+import { MODES, NOTES, keyLabel, usesKey, voiceSummary } from "../lib/voice";
 
 export function SoundpadPage({ audio, sounds }: { audio: Audio; sounds: Sounds }) {
   const [query, setQuery] = useState("");
@@ -21,6 +26,12 @@ export function SoundpadPage({ audio, sounds }: { audio: Audio; sounds: Sounds }
   return (
     <>
       <VoiceHeader audio={audio} />
+      <EffectButtons
+        effect={audio.voice.effect}
+        enabled={audio.voice.enabled}
+        onPick={(effect) => audio.setVoice({ effect, enabled: true })}
+      />
+      <QuickCard audio={audio} />
       <LiveCard audio={audio} />
 
       <section className="sounds-section">
@@ -117,24 +128,80 @@ function ImportNotice({ sounds }: { sounds: Sounds }) {
 
 function VoiceHeader({ audio }: { audio: Audio }) {
   const monitorOn = audio.snapshot?.settings.monitorEnabled ?? false;
+  const on = audio.voice.enabled;
   return (
     <header className="page-header">
-      <div className="avatar">
+      <div className={on ? "avatar" : "avatar off"}>
         <Mic size={28} strokeWidth={2} />
       </div>
       <div className="grow">
-        <h1>Sua voz no Discord</h1>
-        <p>{monitorOn ? "Você está se ouvindo no fone" : "Ligue para se ouvir no fone e testar o microfone"}</p>
+        <h1>Processamento de voz</h1>
+        <p>{voiceSummary(audio.voice, monitorOn)}</p>
       </div>
-      <span className="hint" style={{ fontSize: 13 }}>
-        Me ouvir no fone
-      </span>
-      <Switch
-        label="Me ouvir no fone"
-        checked={monitorOn}
-        onChange={(monitorEnabled) => audio.setLevels({ monitorEnabled })}
-      />
+      <Switch label="Processamento de voz" checked={on} onChange={(enabled) => audio.setVoice({ enabled })} />
     </header>
+  );
+}
+
+/** Tom, Intensidade and a small live graph, for quick changes without leaving the grid. */
+function QuickCard({ audio }: { audio: Audio }) {
+  const { voice, setVoice } = audio;
+  const keyMatters = usesKey(voice.effect);
+  return (
+    <section className={keyMatters ? "card quick-card" : "card quick-card dim"} aria-label="Ajuste rápido">
+      <div className="quick-col">
+        <span className="label">Tom</span>
+        <KeySelect value={voice.key} onChange={(key) => setVoice({ key })} />
+      </div>
+      <div className="quick-col wide">
+        <div className="row">
+          <span className="label">Intensidade</span>
+          <span className="mono value">{Math.round(voice.strength * 100)}%</span>
+        </div>
+        <Slider accent label="Intensidade da correção" value={voice.strength} onChange={(strength) => setVoice({ strength })} />
+      </div>
+      <div className="quick-col graph">
+        <span className="label">Ao vivo</span>
+        <PitchGraph frames={audio.pitchHistory} musicalKey={voice.key} mini showInput={false} />
+      </div>
+    </section>
+  );
+}
+
+const KEY_OPTIONS: Key[] = [
+  ...NOTES.flatMap((_, root) => [
+    { root, mode: "major" as const },
+    { root, mode: "minor" as const },
+  ]),
+  { root: 0, mode: "chromatic" },
+];
+const keyId = (k: Key) => (k.mode === "chromatic" ? "chromatic" : `${k.root}-${k.mode}`);
+
+function KeySelect({ value, onChange }: { value: Key; onChange(key: Key): void }) {
+  return (
+    <label className="select key-select">
+      <span className="current">{keyLabel(value)}</span>
+      <ChevronDown size={14} strokeWidth={2.6} />
+      <select
+        aria-label="Tom"
+        value={keyId(value)}
+        onChange={(e) => {
+          const k = KEY_OPTIONS.find((o) => keyId(o) === e.target.value);
+          if (k) onChange(k.mode === "chromatic" ? { ...value, mode: "chromatic" } : k);
+        }}
+      >
+        {MODES.filter((m) => m.mode !== "chromatic").map((m) => (
+          <optgroup key={m.mode} label={m.label}>
+            {KEY_OPTIONS.filter((k) => k.mode === m.mode).map((k) => (
+              <option key={keyId(k)} value={keyId(k)}>
+                {keyLabel(k)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+        <option value="chromatic">{keyLabel({ root: 0, mode: "chromatic" })}</option>
+      </select>
+    </label>
   );
 }
 
@@ -182,6 +249,15 @@ function LiveCard({ audio }: { audio: Audio }) {
         <span className="label">Atraso</span>
         <span className="big">{formatLatency(status.latencyMs)}</span>
         <span className="hint">meta: abaixo de 30 ms</span>
+        <label className="monitor-toggle">
+          <Switch
+            small
+            label="Me ouvir no fone"
+            checked={snapshot?.settings.monitorEnabled ?? false}
+            onChange={(monitorEnabled) => audio.setLevels({ monitorEnabled })}
+          />
+          Me ouvir no fone
+        </label>
       </div>
     </section>
   );

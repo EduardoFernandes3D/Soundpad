@@ -6,9 +6,16 @@ import {
   type DevicePatch,
   type EngineStatus,
   type HotkeyPatch,
+  type Key,
   type LevelsPatch,
+  type PitchFrame,
   type Snapshot,
+  type VoiceSettings,
+  DEFAULT_VOICE,
 } from "./types";
+
+/** Seconds of pitch graph kept (frames come every 5 ms). */
+export const PITCH_HISTORY_FRAMES = 600;
 
 /** Meter values after ballistics, 0..1 on the -60..0 dB scale, plus the raw peaks. */
 export interface Levels {
@@ -25,6 +32,15 @@ export interface Audio {
   setLevels(patch: LevelsPatch): void;
   setHotkeys(patch: HotkeyPatch): void;
   rescan(): void;
+
+  voice: VoiceSettings;
+  setVoice(patch: Partial<VoiceSettings>): void;
+  /** Last ~3 s of the pitch graph, oldest first. Mutated in place on each status. */
+  pitchHistory: PitchFrame[];
+  savePreset(name: string): void;
+  deletePreset(name: string): void;
+  /** "Detectar pela música": listens for `ms`, then resolves with the key (null = not sure). */
+  detectKey(ms: number): Promise<Key | null>;
 }
 
 export function useAudio(): Audio {
@@ -33,6 +49,7 @@ export function useAudio(): Audio {
   const [status, setStatus] = useState<EngineStatus>(IDLE_STATUS);
   const [levels, setLevelsState] = useState<Levels>({ mic: 0, cable: 0, micLinear: 0 });
   const lastTick = useRef(performance.now());
+  const pitchHistory = useRef<PitchFrame[]>([]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -46,6 +63,11 @@ export function useAudio(): Audio {
         const now = performance.now();
         const dt = (now - lastTick.current) / 1000;
         lastTick.current = now;
+        if (s.pitch.length) {
+          const h = pitchHistory.current;
+          h.push(...s.pitch);
+          if (h.length > PITCH_HISTORY_FRAMES) h.splice(0, h.length - PITCH_HISTORY_FRAMES);
+        }
         setStatus(s);
         setLevelsState((prev) => ({
           mic: decay(prev.mic, meterPosition(s.micPeak), dt),
@@ -83,5 +105,52 @@ export function useAudio(): Audio {
     backendRef.current?.rescanDevices().then(setSnapshot);
   }, []);
 
-  return { snapshot, status, levels, setDevices, setLevels, setHotkeys, rescan };
+  const voice = snapshot?.settings.voice ?? DEFAULT_VOICE;
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+
+  const setVoice = useCallback((patch: Partial<VoiceSettings>) => {
+    const backend = backendRef.current;
+    if (!backend) return;
+    const next = { ...voiceRef.current, ...patch };
+    voiceRef.current = next;
+    setSnapshot((s) => s && { ...s, settings: { ...s.settings, voice: next } });
+    backend.setVoice(next).then((settings) => setSnapshot((s) => s && { ...s, settings }));
+  }, []);
+
+  const savePreset = useCallback((name: string) => {
+    backendRef.current
+      ?.saveVoicePreset(name)
+      .then((settings) => setSnapshot((s) => s && { ...s, settings }));
+  }, []);
+
+  const deletePreset = useCallback((name: string) => {
+    backendRef.current
+      ?.deleteVoicePreset(name)
+      .then((settings) => setSnapshot((s) => s && { ...s, settings }));
+  }, []);
+
+  const detectKey = useCallback(async (ms: number) => {
+    const backend = backendRef.current;
+    if (!backend) return null;
+    await backend.startKeyDetection();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return backend.detectKey();
+  }, []);
+
+  return {
+    snapshot,
+    status,
+    levels,
+    setDevices,
+    setLevels,
+    setHotkeys,
+    rescan,
+    voice,
+    setVoice,
+    pitchHistory: pitchHistory.current,
+    savePreset,
+    deletePreset,
+    detectKey,
+  };
 }
