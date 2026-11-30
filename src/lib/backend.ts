@@ -2,6 +2,7 @@
 // Tauri) it falls back to a fake backend so the UI can be designed and tested.
 
 import type {
+  AppPrefsPatch,
   DevicePatch,
   EngineStatus,
   HotkeyPatch,
@@ -57,6 +58,13 @@ export interface Backend {
   startKeyDetection(): Promise<void>;
   /** null = not enough notes heard to tell. */
   detectKey(): Promise<Key | null>;
+
+  setAppPrefs(patch: AppPrefsPatch): Promise<Settings>;
+  getAutostart(): Promise<boolean>;
+  /** Resolves with the new state; rejects with a message Windows gave. */
+  setAutostart(enabled: boolean): Promise<boolean>;
+  /** Settings changed outside the window (tray menu). */
+  onSettings(cb: (settings: Settings) => void): Promise<() => void>;
 }
 
 export const SOUND_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "aif", "aiff", "opus"];
@@ -92,6 +100,10 @@ async function tauriBackend(): Promise<Backend> {
     deleteVoicePreset: (name) => invoke("delete_voice_preset", { name }),
     startKeyDetection: () => invoke("start_key_detection"),
     detectKey: () => invoke("detect_key"),
+    setAppPrefs: (patch) => invoke("set_app_prefs", { patch }),
+    getAutostart: () => invoke("get_autostart"),
+    setAutostart: (enabled) => invoke("set_autostart", { enabled }),
+    onSettings: (cb) => listen<Settings>("settings://changed", (e) => cb(e.payload)),
     pickSoundFiles: async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const picked = await open({

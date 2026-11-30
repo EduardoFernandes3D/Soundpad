@@ -28,6 +28,10 @@ pub struct Settings {
     pub voice: VoiceSettings,
     /// Named voice setups from "Salvar como…".
     pub voice_presets: Vec<VoicePreset>,
+    /// Closing the window keeps SoundPad running next to the clock.
+    pub close_to_tray: bool,
+    /// The first-run guide (VB-Cable and Discord) was finished or skipped.
+    pub setup_done: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +53,8 @@ impl Default for Settings {
             stop_all_hotkey: Some("Ctrl+Alt+Shift+0".into()),
             voice: VoiceSettings::default(),
             voice_presets: Vec::new(),
+            close_to_tray: true,
+            setup_done: false,
         }
     }
 }

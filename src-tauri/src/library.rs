@@ -40,6 +40,8 @@ pub struct SoundEntry {
     pub color: String,
     /// Global shortcut, from phase 3 on.
     pub hotkey: Option<String>,
+    /// Starred in Biblioteca.
+    pub favorite: bool,
 }
 
 impl Default for SoundEntry {
@@ -55,6 +57,7 @@ impl Default for SoundEntry {
             on_repeat: RepeatMode::Restart,
             icon: "music".into(),
             color: "blurple".into(),
+            favorite: false,
             hotkey: None,
         }
     }
