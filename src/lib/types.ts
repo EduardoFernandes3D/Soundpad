@@ -185,6 +185,23 @@ export type LevelsPatch = Partial<
   Pick<Settings, "micGain" | "masterVolume" | "monitorEnabled" | "monitorVolume">
 >;
 
+/** A sound found on Myinstants ("Explorar"). */
+export interface WebSound {
+  title: string;
+  audioUrl: string;
+  pageUrl: string | null;
+}
+
+export interface WebSearchPage {
+  sounds: WebSound[];
+  hasMore: boolean;
+}
+
+export interface WebAdded {
+  id: string;
+  library: LibraryState;
+}
+
 export const IDLE_STATUS: EngineStatus = {
   running: false,
   cableConnected: false,

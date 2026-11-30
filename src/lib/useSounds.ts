@@ -20,6 +20,8 @@ export interface Sounds {
   update(sound: SoundEntry): Promise<void>;
   remove(id: string): Promise<void>;
   waveform(id: string): Promise<number[]>;
+  /** Downloads a Myinstants sound into the library; resolves with its id. */
+  addFromWeb(audioUrl: string, title: string): Promise<string>;
 }
 
 export function useSounds(statusPlaying: PlayingSound[]): Sounds {
@@ -116,6 +118,12 @@ export function useSounds(statusPlaying: PlayingSound[]): Sounds {
       applyLibrary(await b.removeSound(id));
     },
     waveform: async (id) => (await getBackend()).soundWaveform(id),
+    addFromWeb: async (audioUrl, title) => {
+      const b = await getBackend();
+      const added = await b.webAdd(audioUrl, title);
+      applyLibrary(added.library);
+      return added.id;
+    },
   };
 }
 

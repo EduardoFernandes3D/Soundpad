@@ -206,6 +206,30 @@ export function createMockBackend(): Backend {
     getAutostart: async () => autostart,
     setAutostart: async (enabled) => (autostart = enabled),
     onSettings: async () => () => {},
+    webSearch: async (query, page) => {
+      await new Promise((r) => setTimeout(r, 300));
+      if (new URLSearchParams(location.search).has("offline")) throw "não deu para abrir o Myinstants (sem internet?)";
+      const names = query.trim()
+        ? [`${query} (original)`, `${query} remix`, `${query} grave`, `${query} 2`, `${query} slowed`, `${query} meme`]
+        : ["Faustão errou", "Ai que delícia, cara", "Vine boom", "Bruh", "Tururu", "Cavalo!", "Que isso, meu filho, calma", "Sad violin", "Rapaz…", "Among Us", "Já acabou, Jéssica?", "Windows XP erro"];
+      return {
+        sounds: names.map((title, i) => ({
+          title,
+          audioUrl: `https://www.myinstants.com/media/sounds/mock_${page}_${i}.mp3`,
+          pageUrl: null,
+        })),
+        hasMore: page < 3,
+      };
+    },
+    webPreview: async () => 2500,
+    webStopPreview: async () => {},
+    webAdd: async (url, title) => {
+      const s = demoSound(sounds.length + 100, title, "music", "blurple", 0.8, 2500);
+      s.id = `web${sounds.length}`;
+      s.originalFile = url.replace(/^.*\//, "");
+      sounds = [...sounds, s];
+      return { id: s.id, library: libraryState() };
+    },
     startKeyDetection: async () => {},
     detectKey: async () => ({ root: 9, mode: "minor" }),
     checkHotkey: async (accelerator) => {
