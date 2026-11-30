@@ -52,6 +52,54 @@ export interface EngineStatus {
   underruns: number;
   overruns: number;
   error: string | null;
+  playing: PlayingSound[];
+}
+
+export type Route = "mic" | "headphonesOnly";
+export type RepeatMode = "restart" | "stop" | "overlap";
+
+export interface PlayingSound {
+  soundKey: number;
+  route: Route;
+  elapsedMs: number;
+  durationMs: number;
+}
+
+/** A saved sound (what `sounds.json` stores). */
+export interface SoundEntry {
+  id: string;
+  name: string;
+  file: string;
+  originalFile: string;
+  volume: number;
+  startMs: number;
+  endMs: number | null;
+  onRepeat: RepeatMode;
+  icon: string;
+  color: string;
+  hotkey: string | null;
+}
+
+/** A sound plus facts from decoding it. */
+export interface SoundView extends SoundEntry {
+  key: number;
+  durationMs: number;
+  sampleRate: number;
+  peakDb: number;
+  suggestedVolume: number;
+  error: string | null;
+}
+
+export interface ImportResult {
+  added: SoundView[];
+  failed: { file: string; error: string }[];
+}
+
+export interface PlayOptions {
+  volume: number;
+  startMs: number;
+  endMs: number | null;
+  route: Route;
 }
 
 export type DevicePatch = Partial<DeviceSelection>;
@@ -73,4 +121,5 @@ export const IDLE_STATUS: EngineStatus = {
   underruns: 0,
   overruns: 0,
   error: null,
+  playing: [],
 };

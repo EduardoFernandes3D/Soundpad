@@ -8,9 +8,9 @@ The UI is in Brazilian Portuguese. The design lives in Paper ("SoundPad — Dark
 
 | Phase | What | State |
 | --- | --- | --- |
-| 1 | Audio core: mic → virtual cable, "Me ouvir no fone", level meters, latency readout | in progress |
-| 2 | Soundboard: import, play into the cable and headphones, per-sound volume, "Parar tudo" | next |
-| 3 | Global hotkeys | |
+| 1 | Audio core: mic → virtual cable, "Me ouvir no fone", level meters, latency readout | done, testing on Windows |
+| 2 | Soundboard: import, play into the cable and headphones, per-sound volume and trim, "Parar tudo" | done, testing on Windows |
+| 3 | Global hotkeys | next |
 | 4 | Voice effects and autotune | |
 | 5 | Polish, tray, Biblioteca, installer | |
 | 6 | Logi Options+ mouse buttons | |
@@ -42,14 +42,18 @@ cargo run -p soundpad-audio --example devices   # list audio devices as SoundPad
 ### Layout
 
 - `crates/audio-engine`: Rust audio engine (cpal on WASAPI). Mic capture, one ring buffer and drift-correcting resampler per output, meters, latency estimate. No Tauri dependency, so it is testable on its own.
-- `src-tauri`: the Tauri app. Settings (`%APPDATA%\com.duzera.soundpad\settings.json`), commands the UI calls, and a 30 Hz `audio://status` event with meters.
+- `src-tauri`: the Tauri app. Settings (`%APPDATA%\com.duzera.soundpad\settings.json`), the sound library (`sounds.json` plus copies of your files in `sounds\`, same folder), commands the UI calls, and a 30 Hz `audio://status` event with meters and what is playing.
 - `src`: React UI. `lib/backend.ts` is the only file that talks to Rust; `lib/mockBackend.ts` stands in for it in a browser.
 
-### Audio path (phase 1)
+### Audio path
 
 ```
-mic ─► downmix ► mic gain ► meter ─┬─► ring ► resample ► volume geral ► CABLE Input ─► Discord
-                                   └─► ring ► resample ► monitor vol  ► headphones (when "Me ouvir no fone" is on)
+mic ─► downmix ► mic gain ► meter ─┬─► ring ► resample ─┐
+                                   │          sounds ──┴► volume geral ► CABLE Input ─► Discord
+                                   └─► ring ► resample ─┐   (mic only with "Me ouvir no fone")
+                                              sounds ──┴► monitor vol  ► headphones
 ```
+
+Sounds are decoded once (symphonia: mp3, wav, ogg, flac, m4a) and kept in memory. Each output has its own mixer that resamples them to its rate, with short fades so starting, stopping and trimmed ends never click. "Tocar no microfone" plays on both outputs; "Testar só no meu fone" only on the headphones.
 
 Each output keeps its buffer near 10 ms by nudging its resampling speed (at most ±0.5%), so the mic, the cable and the headphones can run on different clocks and sample rates without latency creeping up.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createBackend, type Backend } from "./backend";
+import { getBackend, type Backend } from "./backend";
 import { decay, meterPosition } from "./meter";
 import { IDLE_STATUS, type DevicePatch, type EngineStatus, type LevelsPatch, type Snapshot } from "./types";
 
@@ -30,7 +30,7 @@ export function useAudio(): Audio {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     (async () => {
-      const backend = await createBackend();
+      const backend = await getBackend();
       if (cancelled) return;
       backendRef.current = backend;
       setSnapshot(await backend.getSnapshot());
