@@ -74,6 +74,9 @@ export interface Backend {
   webPreview(audioUrl: string): Promise<number>;
   webStopPreview(): Promise<void>;
   webAdd(audioUrl: string, title: string): Promise<WebAdded>;
+
+  /** A global shortcut fired: the sound id, or "stopAll". */
+  onHotkeyFired(cb: (id: string) => void): Promise<() => void>;
 }
 
 export const SOUND_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "aif", "aiff", "opus"];
@@ -116,6 +119,7 @@ async function tauriBackend(): Promise<Backend> {
     webPreview: (url) => invoke("web_preview", { url }),
     webStopPreview: () => invoke("web_stop_preview"),
     webAdd: (url, title) => invoke("web_add", { url, title }),
+    onHotkeyFired: (cb) => listen<string>("hotkey://fired", (e) => cb(e.payload)),
     onSettings: (cb) => listen<Settings>("settings://changed", (e) => cb(e.payload)),
     pickSoundFiles: async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");

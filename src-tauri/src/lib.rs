@@ -112,6 +112,15 @@ fn on_hotkey(app: &AppHandle, id: u32) {
         .lock()
         .ok()
         .and_then(|a| a.get(&id).cloned());
+    // Lets "Botões do mouse" show that a press arrived (to check Logi Options+).
+    let fired = match &action {
+        Some(Action::Sound(sound)) => Some(sound.clone()),
+        Some(Action::StopAll) => Some(hotkeys::STOP_ALL.to_string()),
+        None => None,
+    };
+    if let Some(id) = fired {
+        let _ = app.emit("hotkey://fired", id);
+    }
     let result = match action {
         Some(Action::Sound(sound)) => trigger(&state, &sound),
         Some(Action::StopAll) => lock(&state.engine).map(|mut e| e.stop_all()),

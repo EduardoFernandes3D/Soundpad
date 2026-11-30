@@ -154,7 +154,7 @@ export function SoundEditor({ sound, sounds, onClose }: Props) {
             value={draft.hotkey}
             onChange={(hotkey) => setDraft((d) => ({ ...d, hotkey }))}
             error={savedError}
-            placeholder="Clique e aperte uma tecla, ou o botão do mouse"
+            placeholder="Clique e aperte o atalho (ou o botão do mouse configurado no Logi Options+)"
           />
           <span className="hint">
             {takenBy
