@@ -16,9 +16,10 @@ interface Props {
   onNavigate(page: Page): void;
   snapshot: Snapshot | null;
   status: EngineStatus;
+  onStopAll(): void;
 }
 
-export function Sidebar({ page, onNavigate, snapshot, status }: Props) {
+export function Sidebar({ page, onNavigate, snapshot, status, onStopAll }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -40,7 +41,7 @@ export function Sidebar({ page, onNavigate, snapshot, status }: Props) {
       </nav>
       <div className="sidebar-bottom">
         <OutputStatus snapshot={snapshot} status={status} onFix={() => onNavigate("config")} />
-        <button className="stop-all" disabled title="Os sons chegam na fase 2">
+        <button className="stop-all" onClick={onStopAll} title="Para todos os sons (Esc)">
           <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span className="square" />
             Parar tudo

@@ -38,3 +38,15 @@ describe("meter", () => {
     expect(formatLatency(17.4)).toBe("17 ms");
   });
 });
+
+import { formatTime, formatTimePrecise } from "./useSounds";
+
+describe("time labels", () => {
+  it("formats play time", () => {
+    expect(formatTime(0)).toBe("0:00");
+    expect(formatTime(2400)).toBe("0:02");
+    expect(formatTime(75_000)).toBe("1:15");
+    expect(formatTimePrecise(2400)).toBe("0:02.4");
+    expect(formatTimePrecise(100)).toBe("0:00.1");
+  });
+});

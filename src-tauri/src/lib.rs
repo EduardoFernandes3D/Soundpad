@@ -1,5 +1,6 @@
 //! Tauri shell: wires the React UI to the Rust audio engine.
 
+mod library;
 mod settings;
 
 use std::path::PathBuf;
@@ -7,9 +8,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use soundpad_audio::{AudioEngine, DeviceList, DeviceSelection, EngineStatus};
+use soundpad_audio::{AudioEngine, DeviceList, DeviceSelection, EngineStatus, PlayOptions, Route};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use library::{ImportResult, Library, RepeatMode, SoundEntry, SoundView};
 use settings::{settings_path, Settings};
 
 /// How often the UI gets meter updates (~30 per second).
@@ -17,6 +19,8 @@ const METER_INTERVAL: Duration = Duration::from_millis(33);
 
 struct AppState {
     engine: Mutex<AudioEngine>,
+    /// Lock order: `library` before `engine` whenever both are needed.
+    library: Mutex<Library>,
     settings: Mutex<Settings>,
     path: PathBuf,
     /// Why audio could not start, shown in the UI until the next successful start.
@@ -104,8 +108,9 @@ where
     T::deserialize(d).map(Some)
 }
 
+// Opening audio devices can take a moment, so these run off the UI thread (async).
 #[tauri::command]
-fn set_devices(patch: DevicePatch, state: State<'_, AppState>) -> Snapshot {
+async fn set_devices(patch: DevicePatch, state: State<'_, AppState>) -> Result<Snapshot, String> {
     let settings = {
         let mut s = state.settings.lock().expect("settings lock");
         if let Some(v) = patch.input {
@@ -121,7 +126,7 @@ fn set_devices(patch: DevicePatch, state: State<'_, AppState>) -> Snapshot {
     };
     state.persist(&settings);
     state.restart_audio(&settings);
-    snapshot(&state)
+    Ok(snapshot(&state))
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,10 +163,119 @@ fn set_levels(patch: LevelsPatch, state: State<'_, AppState>) -> Settings {
 
 /// Re-scans devices (e.g. after installing VB-Cable) and restarts audio.
 #[tauri::command]
-fn rescan_devices(state: State<'_, AppState>) -> Snapshot {
+async fn rescan_devices(state: State<'_, AppState>) -> Result<Snapshot, String> {
     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
     state.restart_audio(&settings);
-    snapshot(&state)
+    Ok(snapshot(&state))
+}
+
+// ── soundboard ───────────────────────────────────────────────────────────────
+
+fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
+    m.lock().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_sounds(state: State<'_, AppState>) -> Result<Vec<SoundView>, String> {
+    Ok(lock(&state.library)?.list())
+}
+
+/// Copies and decodes files (drag and drop or "Adicionar").
+#[tauri::command]
+async fn import_sounds(
+    paths: Vec<PathBuf>,
+    state: State<'_, AppState>,
+) -> Result<ImportResult, String> {
+    Ok(lock(&state.library)?.import(&paths))
+}
+
+#[tauri::command]
+fn update_sound(sound: SoundEntry, state: State<'_, AppState>) -> Result<SoundView, String> {
+    lock(&state.library)?
+        .update(sound)
+        .ok_or_else(|| "som não encontrado".into())
+}
+
+#[tauri::command]
+fn remove_sound(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut library = lock(&state.library)?;
+    if let Some((_, _, key)) = library.get(&id) {
+        lock(&state.engine)?.stop_sound(key);
+    }
+    library.remove(&id);
+    Ok(())
+}
+
+#[tauri::command]
+fn reorder_sounds(ids: Vec<String>, state: State<'_, AppState>) -> Result<(), String> {
+    lock(&state.library)?.reorder(&ids);
+    Ok(())
+}
+
+#[tauri::command]
+fn sound_waveform(id: String, state: State<'_, AppState>) -> Result<Vec<f32>, String> {
+    lock(&state.library)?
+        .waveform(&id)
+        .ok_or_else(|| "som não carregado".into())
+}
+
+/// A click on a tile (and, from phase 3, a hotkey): plays into the mic, and a second
+/// press while it plays restarts, stops or overlaps as the sound is set up.
+#[tauri::command]
+fn trigger_sound(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let library = lock(&state.library)?;
+    let (entry, sound, key) = library.get(&id).ok_or("som não carregado")?;
+    let mut engine = lock(&state.engine)?;
+    let playing = engine.is_playing(key);
+    match (playing, entry.on_repeat) {
+        (true, RepeatMode::Stop) => engine.stop_sound(key),
+        (true, RepeatMode::Restart) => {
+            engine.stop_sound(key);
+            engine.play(key, &sound, entry.play_options(Route::Mic));
+        }
+        _ => engine.play(key, &sound, entry.play_options(Route::Mic)),
+    }
+    Ok(())
+}
+
+/// The editor's test buttons: plays with the unsaved volume and trim.
+#[tauri::command]
+fn preview_sound(
+    id: String,
+    options: PlayOptions,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let library = lock(&state.library)?;
+    let (_, sound, key) = library.get(&id).ok_or("som não carregado")?;
+    let mut engine = lock(&state.engine)?;
+    engine.stop_sound(key);
+    engine.play(key, &sound, options);
+    Ok(())
+}
+
+/// The editor's volume slider while a test is playing.
+#[tauri::command]
+fn set_playing_volume(id: String, volume: f32, state: State<'_, AppState>) -> Result<(), String> {
+    let library = lock(&state.library)?;
+    if let Some((_, _, key)) = library.get(&id) {
+        lock(&state.engine)?.set_sound_volume(key, volume);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_sound(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let library = lock(&state.library)?;
+    if let Some((_, _, key)) = library.get(&id) {
+        lock(&state.engine)?.stop_sound(key);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_all(state: State<'_, AppState>) -> Result<(), String> {
+    lock(&state.engine)?.stop_all();
+    Ok(())
 }
 
 fn spawn_meter_loop(app: AppHandle) {
@@ -171,7 +285,7 @@ fn spawn_meter_loop(app: AppHandle) {
             std::thread::sleep(METER_INTERVAL);
             let state = app.state::<AppState>();
             let status: EngineStatus = match state.engine.lock() {
-                Ok(engine) => engine.status(),
+                Ok(mut engine) => engine.status(),
                 Err(_) => continue,
             };
             let _ = app.emit("audio://status", status);
@@ -183,6 +297,7 @@ pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -193,8 +308,10 @@ pub fn run() {
             let config_dir = app.path().app_config_dir()?;
             let path = settings_path(config_dir);
             let settings = Settings::load(&path);
+            let library = Library::load(app.path().app_data_dir()?);
             let state = AppState {
                 engine: Mutex::new(AudioEngine::new()),
+                library: Mutex::new(library),
                 settings: Mutex::new(settings.clone()),
                 path,
                 start_error: Mutex::new(None),
@@ -209,7 +326,18 @@ pub fn run() {
             get_snapshot,
             set_devices,
             set_levels,
-            rescan_devices
+            rescan_devices,
+            list_sounds,
+            import_sounds,
+            update_sound,
+            remove_sound,
+            reorder_sounds,
+            sound_waveform,
+            trigger_sound,
+            preview_sound,
+            set_playing_volume,
+            stop_sound,
+            stop_all
         ])
         .run(tauri::generate_context!())
         .expect("error while running SoundPad");

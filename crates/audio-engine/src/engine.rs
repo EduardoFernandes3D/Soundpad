@@ -1,9 +1,14 @@
 //! The live audio path: mic in, virtual cable out, optional headphone monitor.
 //!
 //! ```text
-//!  mic ──► downmix ► mic gain ► meter ─┬─► ring ► resample ► master ► CABLE Input ──► Discord
-//!                                      └─► ring ► resample ► monitor ► headphones
+//!  mic ──► downmix ► mic gain ► meter ─┬─► ring ► resample ─┐
+//!                                      │          sounds ──┴► master ► CABLE Input ──► Discord
+//!                                      └─► ring ► resample ─┐ (only with "Me ouvir no fone")
+//!                                                 sounds ──┴► monitor ► headphones
 //! ```
+//!
+//! Sounds played "no microfone" go to both outputs; "só no meu fone" only to the
+//! headphones.
 //!
 //! Each output owns its own ring buffer and drift-correcting resampler, so the three
 //! devices can run at different sample rates and on different clocks. Volumes and the
@@ -18,8 +23,15 @@ use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 use serde::{Deserialize, Serialize};
 
+use std::time::Instant;
+
 use crate::devices::{find_device, Direction};
 use crate::dsp::{downmix_into, AtomicF32, DriftResampler, Meter, SmoothedGain};
+use crate::mixer::{Mixer, MixerCommand, PlayCommand, Route};
+use crate::sounds::DecodedSound;
+
+/// Room for commands between two audio callbacks.
+const COMMAND_QUEUE: usize = 256;
 
 /// Buffer between mic and each output. Small keeps latency low; too small crackles.
 const DEFAULT_BUFFER_MS: f32 = 10.0;
@@ -130,6 +142,36 @@ pub struct EngineStatus {
     pub underruns: u64,
     pub overruns: u64,
     pub error: Option<String>,
+    pub playing: Vec<PlayingSound>,
+}
+
+/// A sound that is playing right now, for the "tocando 0:02" label and progress bar.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayingSound {
+    pub sound_key: u64,
+    pub route: Route,
+    pub elapsed_ms: u32,
+    pub duration_ms: u32,
+}
+
+/// How to play a sound: its volume, trim and destination.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayOptions {
+    pub volume: f32,
+    pub start_ms: u32,
+    /// `None` = to the end of the file.
+    pub end_ms: Option<u32>,
+    pub route: Route,
+}
+
+#[derive(Debug, Clone)]
+struct Playback {
+    sound_key: u64,
+    route: Route,
+    started: Instant,
+    duration_ms: u32,
 }
 
 struct Running {
@@ -143,6 +185,9 @@ pub struct AudioEngine {
     shared: Arc<Shared>,
     running: Option<Running>,
     buffer_ms: f32,
+    cable_commands: Option<HeapProd<MixerCommand>>,
+    monitor_commands: Option<HeapProd<MixerCommand>>,
+    playbacks: Vec<Playback>,
 }
 
 impl Default for AudioEngine {
@@ -157,6 +202,9 @@ impl AudioEngine {
             shared: Arc::new(Shared::default()),
             running: None,
             buffer_ms: DEFAULT_BUFFER_MS,
+            cable_commands: None,
+            monitor_commands: None,
+            playbacks: Vec::new(),
         }
     }
 
@@ -188,6 +236,9 @@ impl AudioEngine {
 
     pub fn stop(&mut self) {
         self.running = None;
+        self.cable_commands = None;
+        self.monitor_commands = None;
+        self.playbacks.clear();
         for a in [
             &self.shared.in_rate,
             &self.shared.cable_rate,
@@ -215,6 +266,8 @@ impl AudioEngine {
         let capacity = buffer_frames * 8 + 4096;
         let (cable_prod, cable_cons) = HeapRb::<f32>::new(capacity).split();
         let (monitor_prod, monitor_cons) = HeapRb::<f32>::new(capacity).split();
+        let (cable_cmd_tx, cable_cmd_rx) = HeapRb::<MixerCommand>::new(COMMAND_QUEUE).split();
+        let (monitor_cmd_tx, monitor_cmd_rx) = HeapRb::<MixerCommand>::new(COMMAND_QUEUE).split();
 
         let cable = match selection.cable.as_deref() {
             Some(id) => {
@@ -223,6 +276,7 @@ impl AudioEngine {
                     &device,
                     OutputRole::Cable,
                     cable_cons,
+                    cable_cmd_rx,
                     in_rate,
                     buffer_frames,
                     self.shared.clone(),
@@ -236,6 +290,7 @@ impl AudioEngine {
             &monitor_device,
             OutputRole::Monitor,
             monitor_cons,
+            monitor_cmd_rx,
             in_rate,
             buffer_frames,
             self.shared.clone(),
@@ -264,6 +319,8 @@ impl AudioEngine {
             cable.is_some()
         );
 
+        self.cable_commands = cable.is_some().then_some(cable_cmd_tx);
+        self.monitor_commands = Some(monitor_cmd_tx);
         self.running = Some(Running {
             _input: input,
             cable,
@@ -272,8 +329,91 @@ impl AudioEngine {
         Ok(())
     }
 
+    fn send(&mut self, route: Route, command: MixerCommand) {
+        let targets: [Option<&mut HeapProd<MixerCommand>>; 2] = match route {
+            Route::Mic => [self.cable_commands.as_mut(), self.monitor_commands.as_mut()],
+            Route::HeadphonesOnly => [None, self.monitor_commands.as_mut()],
+        };
+        for tx in targets.into_iter().flatten() {
+            if tx.try_push(command.clone()).is_err() {
+                log::warn!("mixer queue full, dropped a command");
+            }
+        }
+    }
+
+    /// Starts a sound. Several plays of the same sound overlap; the caller decides
+    /// whether a second press restarts or stops instead (see `is_playing`).
+    pub fn play(&mut self, sound_key: u64, sound: &DecodedSound, options: PlayOptions) {
+        let rate = sound.sample_rate as u64;
+        let len = sound.samples.len();
+        let to_index = |ms: u32| ((ms as u64 * rate / 1000) as usize).min(len);
+        let start = to_index(options.start_ms);
+        let end = options.end_ms.map(to_index).unwrap_or(len).max(start);
+        let duration_ms = ((end - start) as u64 * 1000 / rate.max(1)) as u32;
+        if duration_ms == 0 {
+            return;
+        }
+        let command = MixerCommand::Play(PlayCommand {
+            sound_key,
+            samples: sound.samples.clone(),
+            sample_rate: sound.sample_rate,
+            start,
+            end,
+            volume: options.volume.clamp(0.0, 2.0),
+        });
+        self.send(options.route, command);
+        self.prune();
+        self.playbacks.push(Playback {
+            sound_key,
+            route: options.route,
+            started: Instant::now(),
+            duration_ms,
+        });
+    }
+
+    pub fn stop_sound(&mut self, sound_key: u64) {
+        self.send(Route::Mic, MixerCommand::Stop { sound_key });
+        self.playbacks.retain(|p| p.sound_key != sound_key);
+    }
+
+    /// "Parar tudo".
+    pub fn stop_all(&mut self) {
+        self.send(Route::Mic, MixerCommand::StopAll);
+        self.playbacks.clear();
+    }
+
+    /// Live volume change for a sound that is playing (editor slider while testing).
+    pub fn set_sound_volume(&mut self, sound_key: u64, volume: f32) {
+        let volume = volume.clamp(0.0, 2.0);
+        self.send(Route::Mic, MixerCommand::SetVolume { sound_key, volume });
+    }
+
+    pub fn is_playing(&mut self, sound_key: u64) -> bool {
+        self.prune();
+        self.playbacks.iter().any(|p| p.sound_key == sound_key)
+    }
+
+    fn prune(&mut self) {
+        self.playbacks
+            .retain(|p| p.started.elapsed().as_millis() < p.duration_ms as u128);
+    }
+
+    pub fn playing(&mut self) -> Vec<PlayingSound> {
+        self.prune();
+        self.playbacks
+            .iter()
+            .map(|p| PlayingSound {
+                sound_key: p.sound_key,
+                route: p.route,
+                elapsed_ms: p.started.elapsed().as_millis() as u32,
+                duration_ms: p.duration_ms,
+            })
+            .collect()
+    }
+
     /// Reads the meters (resetting their peaks) and the latency estimate.
-    pub fn status(&self) -> EngineStatus {
+    pub fn status(&mut self) -> EngineStatus {
+        let playing = self.playing();
         let s = &self.shared;
         let (mic_peak, mic_rms) = s.mic_meter.read();
         let (cable_peak, _) = s.cable_meter.read();
@@ -311,6 +451,7 @@ impl AudioEngine {
             underruns: s.underruns.load(Ordering::Relaxed),
             overruns: s.overruns.load(Ordering::Relaxed),
             error: s.last_error.lock().ok().and_then(|e| e.clone()),
+            playing,
         }
     }
 }
@@ -492,6 +633,10 @@ struct OutputState {
     base_target: usize,
     channels: usize,
     mono: Vec<f32>,
+    sounds: Vec<f32>,
+    mixer: Mixer,
+    /// The mic's share: always 1 on the cable, follows "Me ouvir no fone" on the monitor.
+    mic_gain: SmoothedGain,
     gain: SmoothedGain,
     shared: Arc<Shared>,
 }
@@ -503,16 +648,13 @@ impl OutputState {
         self.mono.resize(frames, 0.0);
 
         let monitor_on = s.monitor_enabled.load(Ordering::Relaxed);
-        let (fill_slot, period_slot, target_gain) = match self.role {
-            OutputRole::Cable => (&s.cable_fill, &s.cable_period, s.master_volume.load()),
+        let (fill_slot, period_slot, target_gain, target_mic) = match self.role {
+            OutputRole::Cable => (&s.cable_fill, &s.cable_period, s.master_volume.load(), 1.0),
             OutputRole::Monitor => (
                 &s.monitor_fill,
                 &s.monitor_period,
-                if monitor_on {
-                    s.monitor_volume.load() * s.master_volume.load()
-                } else {
-                    0.0
-                },
+                s.monitor_volume.load() * s.master_volume.load(),
+                if monitor_on { 1.0 } else { 0.0 },
             ),
         };
 
@@ -546,10 +688,13 @@ impl OutputState {
             s.underruns.fetch_add(1, Ordering::Relaxed);
         }
 
-        // Phase 2: the soundboard mixer adds its sounds into `self.mono` here.
+        self.sounds.clear();
+        self.sounds.resize(frames, 0.0);
+        self.mixer.mix_into(&mut self.sounds);
 
-        for x in self.mono.iter_mut() {
-            *x = (*x * self.gain.next(target_gain)).clamp(-1.0, 1.0);
+        for (x, &snd) in self.mono.iter_mut().zip(&self.sounds) {
+            let mic = *x * self.mic_gain.next(target_mic);
+            *x = ((mic + snd) * self.gain.next(target_gain)).clamp(-1.0, 1.0);
         }
         if self.role == OutputRole::Cable {
             s.cable_meter.record(&self.mono);
@@ -573,6 +718,7 @@ fn build_output(
     device: &cpal::Device,
     role: OutputRole,
     cons: HeapCons<f32>,
+    commands: HeapCons<MixerCommand>,
     in_rate: u32,
     buffer_frames: usize,
     shared: Arc<Shared>,
@@ -595,15 +741,14 @@ fn build_output(
         base_target: buffer_frames,
         channels: config.channels as usize,
         mono: Vec::with_capacity(8192),
-        gain: SmoothedGain::new(
-            if role == OutputRole::Cable {
-                shared.master_volume.load()
-            } else {
-                0.0
-            },
+        sounds: Vec::with_capacity(8192),
+        mixer: Mixer::new(commands, out_rate),
+        mic_gain: SmoothedGain::new(
+            if role == OutputRole::Cable { 1.0 } else { 0.0 },
             out_rate,
             20.0,
         ),
+        gain: SmoothedGain::new(shared.master_volume.load(), out_rate, 20.0),
         shared,
     };
     let state = Arc::new(Mutex::new(state));
@@ -711,16 +856,71 @@ mod tests {
     }
 
     fn output(shared: &Arc<Shared>, role: OutputRole, cons: HeapCons<f32>) -> OutputState {
-        OutputState {
+        output_with_mixer(shared, role, cons).0
+    }
+
+    fn output_with_mixer(
+        shared: &Arc<Shared>,
+        role: OutputRole,
+        cons: HeapCons<f32>,
+    ) -> (OutputState, HeapProd<MixerCommand>) {
+        let (tx, rx) = HeapRb::new(16).split();
+        let state = OutputState {
             role,
             cons,
             resampler: DriftResampler::new(48_000, 48_000, 480),
             base_target: 480,
             channels: 2,
             mono: Vec::new(),
+            sounds: Vec::new(),
+            mixer: Mixer::new(rx, 48_000),
+            mic_gain: SmoothedGain::new(
+                if role == OutputRole::Cable { 1.0 } else { 0.0 },
+                48_000,
+                0.001,
+            ),
             gain: SmoothedGain::new(1.0, 48_000, 0.001),
             shared: shared.clone(),
-        }
+        };
+        (state, tx)
+    }
+
+    #[test]
+    fn sounds_mix_with_the_mic_and_reach_headphones_without_monitor() {
+        let s = shared();
+        let ((cp, cc), (mp, mc)) = rings(48_000);
+        let mut inp = input(&s, cp, mp);
+        let (mut cable, mut cable_tx) = output_with_mixer(&s, OutputRole::Cable, cc);
+        let (mut monitor, mut monitor_tx) = output_with_mixer(&s, OutputRole::Monitor, mc);
+
+        let block: Vec<f32> = std::iter::repeat_n([0.1f32, 0.1], 960).flatten().collect();
+        inp.process(&block);
+        inp.process(&block);
+        let play = MixerCommand::Play(PlayCommand {
+            sound_key: 1,
+            samples: vec![0.3f32; 48_000].into(),
+            sample_rate: 48_000,
+            start: 0,
+            end: 48_000,
+            volume: 1.0,
+        });
+        cable_tx.try_push(play.clone()).unwrap();
+        monitor_tx.try_push(play).unwrap();
+
+        let mut out = vec![0.0f32; 960];
+        cable.process(&mut out);
+        assert!(
+            (out[600] - 0.4).abs() < 1e-3,
+            "mic 0.1 + sound 0.3, got {}",
+            out[600]
+        );
+        let mut mon = vec![0.0f32; 960];
+        monitor.process(&mut mon);
+        assert!(
+            (mon[600] - 0.3).abs() < 1e-3,
+            "headphones hear the sound only, got {}",
+            mon[600]
+        );
     }
 
     #[test]
