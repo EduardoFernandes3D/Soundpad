@@ -3,7 +3,9 @@
 
 import type { Backend, FileDropEvent } from "./backend";
 import { problem, sameHotkey } from "./hotkey";
-import type { DeviceInfo, EngineStatus, PlayingSound, Settings, Snapshot, SoundView } from "./types";
+import { snapToKey } from "./voice";
+import { DEFAULT_VOICE } from "./types";
+import type { DeviceInfo, EngineStatus, PitchFrame, PlayingSound, Settings, Snapshot, SoundView } from "./types";
 
 const HOTKEYS = ["F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", null];
 
@@ -79,6 +81,37 @@ export function createMockBackend(): Backend {
     monitorVolume: 0.8,
     hotkeysEnabled: true,
     stopAllHotkey: "Ctrl+Alt+Shift+0",
+    voice: new URLSearchParams(location.search).has("voiceoff") ? DEFAULT_VOICE : { ...DEFAULT_VOICE, enabled: true },
+    voicePresets: [
+      { name: "Trap pesado", voice: { ...DEFAULT_VOICE, strength: 1, humanize: 0 } },
+      { name: "Natural", voice: { ...DEFAULT_VOICE, strength: 0.4, humanize: 0.5 } },
+    ],
+  };
+  // A sung melody around A3 with vibrato and glides between notes, plus pauses.
+  const MELODY = [55, 57, 57, 59, 57, 55, 53, 55, 57, 59];
+  let sungTime = 0;
+  let corrected: number | null = null;
+  const sing = (): PitchFrame => {
+    sungTime += 0.005;
+    const beat = sungTime / 0.45;
+    const i = Math.floor(beat) % MELODY.length;
+    const into = beat - Math.floor(beat);
+    if (into > 0.88) {
+      corrected = null;
+      return { input: null, output: null };
+    }
+    const from = MELODY[(i + MELODY.length - 1) % MELODY.length];
+    const glide = Math.min(1, into / 0.18);
+    const sung = from + (MELODY[i] - from) * glide - 0.35 + Math.sin(sungTime * 34) * 0.18;
+    const v = settings.voice;
+    const shift = v.effect === "deep" ? -5 : v.effect === "high" ? 5 : v.effect === "echo" ? 0 : v.voicePitch;
+    if (!v.enabled) return { input: sung, output: sung };
+    if (v.effect !== "autotune" && v.effect !== "robot") return { input: sung, output: sung + shift };
+    const target = v.effect === "robot" ? 57 : snapToKey(sung, v.key);
+    const tauMs = 1 + (1 - v.strength) ** 2 * 200;
+    corrected ??= sung;
+    corrected += (target - corrected) * (1 - Math.exp(-5 / tauMs));
+    return { input: sung, output: corrected + shift };
   };
   const hotkeyErrors = (): Record<string, string> => {
     const errors: Record<string, string> = {};
@@ -148,6 +181,21 @@ export function createMockBackend(): Backend {
       if (patch.stopAll !== undefined) settings = { ...settings, stopAllHotkey: patch.stopAll };
       return snapshot();
     },
+    setVoice: async (voice) => {
+      settings = { ...settings, voice };
+      return settings;
+    },
+    saveVoicePreset: async (name) => {
+      const others = settings.voicePresets.filter((p) => p.name.toLowerCase() !== name.trim().toLowerCase());
+      settings = { ...settings, voicePresets: [...others, { name: name.trim(), voice: settings.voice }] };
+      return settings;
+    },
+    deleteVoicePreset: async (name) => {
+      settings = { ...settings, voicePresets: settings.voicePresets.filter((p) => p.name !== name) };
+      return settings;
+    },
+    startKeyDetection: async () => {},
+    detectKey: async () => ({ root: 9, mode: "minor" }),
     checkHotkey: async (accelerator) => {
       const p = problem(accelerator);
       if (p) throw p;
@@ -220,12 +268,14 @@ export function createMockBackend(): Backend {
           micPeak: mic * (1 + Math.random() * 0.2),
           micRms: mic * 0.6,
           cablePeak: noCable ? 0 : mic * settings.masterVolume,
-          latencyMs: 21 + Math.random() * 2,
-          monitorLatencyMs: 23 + Math.random() * 2,
+          latencyMs: 21 + Math.random() * 2 + (settings.voice.enabled ? 9 : 0),
+          monitorLatencyMs: 23 + Math.random() * 2 + (settings.voice.enabled ? 9 : 0),
+          voiceLatencyMs: settings.voice.enabled ? 9 : 0,
           sampleRate: 48000,
           underruns: 0,
           overruns: 0,
           error: null,
+          pitch: Array.from({ length: 7 }, sing),
           playing: (prune(),
           playbacks.map((p) => ({
             soundKey: p.key,

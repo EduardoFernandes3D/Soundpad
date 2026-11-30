@@ -32,7 +32,55 @@ export interface Settings {
   monitorVolume: number;
   hotkeysEnabled: boolean;
   stopAllHotkey: string | null;
+  voice: VoiceSettings;
+  voicePresets: VoicePreset[];
 }
+
+// ── voice ──
+
+export type VoiceEffect = "autotune" | "robot" | "deep" | "high" | "echo";
+export type ScaleMode = "major" | "minor" | "chromatic";
+
+/** Root 0..11 (C = 0). */
+export interface Key {
+  root: number;
+  mode: ScaleMode;
+}
+
+export interface VoiceSettings {
+  enabled: boolean;
+  effect: VoiceEffect;
+  key: Key;
+  /** "Força da correção" 0..1. */
+  strength: number;
+  /** "Humanizar" 0..1. */
+  humanize: number;
+  /** "Tom da voz" in semitones, -12..12. */
+  voicePitch: number;
+  /** "Mistura" 0..1. */
+  mix: number;
+}
+
+export interface VoicePreset {
+  name: string;
+  voice: VoiceSettings;
+}
+
+/** One point of the live pitch graph (MIDI notes; null = silence or noise). */
+export interface PitchFrame {
+  input: number | null;
+  output: number | null;
+}
+
+export const DEFAULT_VOICE: VoiceSettings = {
+  enabled: false,
+  effect: "autotune",
+  key: { root: 9, mode: "minor" },
+  strength: 0.75,
+  humanize: 0.2,
+  voicePitch: 0,
+  mix: 1,
+};
 
 export interface Snapshot {
   devices: DeviceList;
@@ -63,11 +111,15 @@ export interface EngineStatus {
   cablePeak: number;
   latencyMs: number;
   monitorLatencyMs: number;
+  /** Part of the latency added by the voice effect. */
+  voiceLatencyMs: number;
   sampleRate: number;
   underruns: number;
   overruns: number;
   error: string | null;
   playing: PlayingSound[];
+  /** Pitch graph points since the last status (one every 5 ms). */
+  pitch: PitchFrame[];
 }
 
 export type Route = "mic" | "headphonesOnly";
@@ -132,9 +184,11 @@ export const IDLE_STATUS: EngineStatus = {
   cablePeak: 0,
   latencyMs: 0,
   monitorLatencyMs: 0,
+  voiceLatencyMs: 0,
   sampleRate: 0,
   underruns: 0,
   overruns: 0,
   error: null,
   playing: [],
+  pitch: [],
 };
