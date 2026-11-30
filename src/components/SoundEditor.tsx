@@ -3,6 +3,8 @@ import { Headphones, Mic, X } from "lucide-react";
 import { SoundIcon } from "./SoundIcon";
 import { Slider } from "./Slider";
 import { WaveformTrim } from "./WaveformTrim";
+import { HotkeyCapture } from "./HotkeyCapture";
+import { sameHotkey } from "../lib/hotkey";
 import { formatTimePrecise } from "../lib/useSounds";
 import type { Sounds } from "../lib/useSounds";
 import type { RepeatMode, SoundView } from "../lib/types";
@@ -36,7 +38,8 @@ export function SoundEditor({ sound, sounds, onClose }: Props) {
   // Esc closes the editor (and stops the test), Enter saves.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // While the shortcut box listens, Esc belongs to it.
+      if (e.key === "Escape" && !document.querySelector(".hotkey-box.listening")) {
         e.stopPropagation();
         close();
       }
@@ -64,6 +67,10 @@ export function SoundEditor({ sound, sounds, onClose }: Props) {
   };
 
   const suggested = Math.round(sound.suggestedVolume * 100);
+  const takenBy = draft.hotkey
+    ? sounds.sounds.find((s) => s.id !== sound.id && sameHotkey(s.hotkey, draft.hotkey))
+    : undefined;
+  const savedError = draft.hotkey === sound.hotkey ? sounds.hotkeyErrors[sound.id] : null;
   const peak = sound.peakDb.toFixed(1).replace(".", ",").replace("-", "−");
 
   return (
@@ -143,10 +150,17 @@ export function SoundEditor({ sound, sounds, onClose }: Props) {
 
         <section className="field">
           <span className="label">Atalho</span>
-          <div className="hotkey-box disabled">
-            <span className="kbd">–</span>
-            <span>Os atalhos de teclado e do mouse chegam na próxima etapa.</span>
-          </div>
+          <HotkeyCapture
+            value={draft.hotkey}
+            onChange={(hotkey) => setDraft((d) => ({ ...d, hotkey }))}
+            error={savedError}
+            placeholder="Clique e aperte uma tecla, ou o botão do mouse"
+          />
+          <span className="hint">
+            {takenBy
+              ? `${draft.hotkey} está no som "${takenBy.name}". Ao salvar, ele passa para este.`
+              : "Dica: use F13 a F24 ou Ctrl+Alt+Shift + uma tecla. Funcionam com o jogo aberto, e o Logi Options+ consegue mandar esses atalhos pelo mouse."}
+          </span>
         </section>
 
         <section className="field">

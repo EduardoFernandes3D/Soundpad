@@ -304,7 +304,16 @@ impl Library {
         if edited.name.is_empty() {
             edited.name = entry.name.clone();
         }
+        edited.hotkey = edited.hotkey.filter(|h| !h.trim().is_empty());
         *entry = edited.clone();
+        // A shortcut belongs to one sound: giving it to this one takes it from any other.
+        if let Some(id) = edited.hotkey.as_deref().and_then(hotkey_id) {
+            for other in self.entries.iter_mut().filter(|e| e.id != edited.id) {
+                if other.hotkey.as_deref().and_then(hotkey_id) == Some(id) {
+                    other.hotkey = None;
+                }
+            }
+        }
         if let Err(e) = self.save() {
             log::error!("could not save sounds.json: {e}");
         }
@@ -335,6 +344,20 @@ impl Library {
         ordered.extend(rest);
         self.entries = ordered;
         let _ = self.save();
+    }
+}
+
+fn hotkey_id(accelerator: &str) -> Option<u32> {
+    crate::hotkeys::parse(accelerator).ok().map(|s| s.id())
+}
+
+/// (id, name, hotkey) of every sound, in grid order, for registering shortcuts.
+impl Library {
+    pub fn hotkeys(&self) -> Vec<(String, String, Option<String>)> {
+        self.entries
+            .iter()
+            .map(|e| (e.id.clone(), e.name.clone(), e.hotkey.clone()))
+            .collect()
     }
 }
 
@@ -529,6 +552,25 @@ mod tests {
         assert_eq!(guess_look("Aplauso", 0), ("hand", "yellow"));
         assert_eq!(guess_look("Ba dum tss", 0), ("drum", "green"));
         assert_eq!(guess_look("Qualquer", 1), ("music", "green"));
+    }
+
+    #[test]
+    fn a_hotkey_moves_to_the_sound_that_takes_it() {
+        let data = tempfile::tempdir().unwrap();
+        let mut lib = Library::load(data.path().to_path_buf());
+        for (id, key) in [("a", Some("F13")), ("b", None)] {
+            lib.entries.push(SoundEntry {
+                id: id.into(),
+                name: id.into(),
+                hotkey: key.map(Into::into),
+                ..Default::default()
+            });
+        }
+        let mut b = lib.entries[1].clone();
+        b.hotkey = Some("f13".into());
+        lib.update(b);
+        assert_eq!(lib.entries[0].hotkey, None);
+        assert_eq!(lib.entries[1].hotkey.as_deref(), Some("f13"));
     }
 
     #[test]
