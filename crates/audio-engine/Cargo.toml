@@ -1,0 +1,13 @@
+[package]
+name = "soundpad-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SoundPad audio engine: mic capture, virtual cable output, monitor, meters"
+
+[dependencies]
+cpal = "0.18"
+ringbuf = "0.4"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+log = "0.4"

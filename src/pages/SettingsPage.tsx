@@ -1,0 +1,185 @@
+import { AlertTriangle, Cable, Headphones, Mic, RefreshCw } from "lucide-react";
+import { DeviceSelect } from "../components/DeviceSelect";
+import { Slider } from "../components/Slider";
+import { Switch } from "../components/Switch";
+import { formatLatency, percent } from "../lib/meter";
+import type { Audio } from "../lib/useAudio";
+
+export function SettingsPage({ audio }: { audio: Audio }) {
+  const { snapshot, status, setDevices, setLevels, rescan } = audio;
+  if (!snapshot) return null;
+  const { devices, settings, active } = snapshot;
+  const hasCable = devices.outputs.some((d) => d.isVirtualCable);
+  const micIsCable = devices.inputs.find((d) => d.id === active.input)?.isCableReturn;
+  const cableNotVirtual = active.cable && !devices.outputs.find((d) => d.id === active.cable)?.isVirtualCable;
+  const error = status.error ?? snapshot.error;
+
+  return (
+    <>
+      <header className="page-header">
+        <div className="grow">
+          <h1>Configurações</h1>
+          <p>Dispositivos de áudio, volumes e como ligar o SoundPad no Discord.</p>
+        </div>
+        <button className="button ghost" onClick={rescan}>
+          <RefreshCw size={16} />
+          Procurar dispositivos
+        </button>
+      </header>
+
+      <div className="settings-grid">
+        <section className="card settings-card">
+          <h3>Dispositivos</h3>
+          {error && (
+            <div className="warn error">
+              <AlertTriangle size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+          <div className="field">
+            <span className="label">Microfone</span>
+            <DeviceSelect
+              wide
+              icon={Mic}
+              label="Microfone"
+              devices={devices.inputs}
+              value={settings.devices.input}
+              active={active.input}
+              onChange={(input) => setDevices({ input })}
+              autoLabel="Automático (padrão do Windows)"
+            />
+            {micIsCable && (
+              <div className="warn">
+                <AlertTriangle size={16} />
+                <span>
+                  "CABLE Output" é o lado do Discord. Usar como microfone faz o som voltar em loop.
+                </span>
+              </div>
+            )}
+          </div>
+          <div className="field">
+            <span className="label">Saída para o Discord (cabo virtual)</span>
+            <DeviceSelect
+              wide
+              icon={Cable}
+              label="Cabo virtual"
+              devices={devices.outputs}
+              value={settings.devices.cable}
+              active={active.cable}
+              onChange={(cable) => setDevices({ cable })}
+              autoLabel="Automático (primeiro cabo virtual)"
+              emptyLabel="Nenhum cabo encontrado"
+            />
+            {cableNotVirtual && (
+              <div className="warn">
+                <AlertTriangle size={16} />
+                <span>Essa saída não parece um cabo virtual: o Discord não vai ouvir por ela.</span>
+              </div>
+            )}
+          </div>
+          <div className="field">
+            <span className="label">Fone (para você se ouvir)</span>
+            <DeviceSelect
+              wide
+              icon={Headphones}
+              label="Fone"
+              devices={devices.outputs.filter((d) => !d.isVirtualCable)}
+              value={settings.devices.monitor}
+              active={active.monitor}
+              onChange={(monitor) => setDevices({ monitor })}
+              autoLabel="Automático (padrão do Windows)"
+            />
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <h3>Volumes</h3>
+          <div className="field">
+            <div className="field-row">
+              <span className="label">Volume do microfone</span>
+              <span className="value">{percent(settings.micGain)}</span>
+            </div>
+            <Slider accent label="Volume do microfone" min={0} max={2} value={settings.micGain} onChange={(micGain) => setLevels({ micGain })} />
+          </div>
+          <div className="field">
+            <div className="field-row">
+              <span className="label">Volume geral (o que o Discord ouve)</span>
+              <span className="value">{percent(settings.masterVolume)}</span>
+            </div>
+            <Slider accent label="Volume geral" value={settings.masterVolume} onChange={(masterVolume) => setLevels({ masterVolume })} />
+          </div>
+          <div className="field-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Me ouvir no fone</div>
+              <div className="hint">Atraso no fone: {formatLatency(status.monitorLatencyMs)}</div>
+            </div>
+            <Switch small label="Me ouvir no fone" checked={settings.monitorEnabled} onChange={(monitorEnabled) => setLevels({ monitorEnabled })} />
+          </div>
+          <div className="field">
+            <div className="field-row">
+              <span className="label">Volume no fone</span>
+              <span className="value">{percent(settings.monitorVolume)}</span>
+            </div>
+            <Slider accent label="Volume no fone" value={settings.monitorVolume} onChange={(monitorVolume) => setLevels({ monitorVolume })} />
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <h3>Ligar no Discord</h3>
+          {!hasCable && (
+            <div className="warn">
+              <AlertTriangle size={16} />
+              <span>
+                Instale o VB-Audio Virtual Cable (grátis, em <b className="selectable">vb-audio.com/Cable</b>), reinicie o
+                PC e clique em "Procurar dispositivos".
+              </span>
+            </div>
+          )}
+          <ol className="steps">
+            <li>
+              No Discord, abra <b>Configurações › Voz e vídeo</b>.
+            </li>
+            <li>
+              Em <b>Dispositivo de entrada</b>, escolha <b>CABLE Output (VB-Audio Virtual Cable)</b>.
+            </li>
+            <li>
+              Em <b>Detecção de voz</b>, desligue <b>Determinar automaticamente a sensibilidade</b> e deixe a barra
+              bem baixa, para sons baixos e finais de som não serem cortados.
+            </li>
+            <li>
+              Em <b>Supressão de ruído</b>, escolha <b>Nenhuma</b>. O Krisp corta efeitos sonoros e notas cantadas.
+            </li>
+            <li>
+              Fale normalmente: a barra "Indo para o Discord" do SoundPad e a bolinha do Discord devem mexer juntas.
+            </li>
+          </ol>
+        </section>
+
+        <section className="card settings-card">
+          <h3>Diagnóstico</h3>
+          <div className="field-row">
+            <span className="hint">Áudio</span>
+            <span className="value">{status.running ? "rodando" : "parado"}</span>
+          </div>
+          <div className="field-row">
+            <span className="hint">Taxa do microfone</span>
+            <span className="value">{status.sampleRate ? `${status.sampleRate} Hz` : "—"}</span>
+          </div>
+          <div className="field-row">
+            <span className="hint">Atraso até o Discord (estimado)</span>
+            <span className="value">{formatLatency(status.latencyMs)}</span>
+          </div>
+          <div className="field-row">
+            <span className="hint">Falhas de buffer (faltou / sobrou)</span>
+            <span className="value">
+              {status.underruns} / {status.overruns}
+            </span>
+          </div>
+          <span className="hint">
+            O atraso estimado não inclui o driver do Windows nem o Discord. Se ouvir estalos, o número de falhas sobe.
+          </span>
+        </section>
+      </div>
+    </>
+  );
+}
