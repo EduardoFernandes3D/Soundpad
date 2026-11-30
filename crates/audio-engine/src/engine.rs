@@ -1,9 +1,9 @@
 //! The live audio path: mic in, virtual cable out, optional headphone monitor.
 //!
 //! ```text
-//!  mic ──► downmix ► mic gain ► meter ─┬─► ring ► resample ─┐
-//!                                      │          sounds ──┴► master ► CABLE Input ──► Discord
-//!                                      └─► ring ► resample ─┐ (only with "Me ouvir no fone")
+//!  mic ──► downmix ► mic gain ► meter ► voice fx ─┬─► ring ► resample ─┐
+//!                                                 │          sounds ──┴► master ► CABLE Input ──► Discord
+//!                                                 └─► ring ► resample ─┐ (only with "Me ouvir no fone")
 //!                                                 sounds ──┴► monitor ► headphones
 //! ```
 //!
@@ -29,6 +29,10 @@ use crate::devices::{find_device, Direction};
 use crate::dsp::{downmix_into, AtomicF32, DriftResampler, Meter, SmoothedGain};
 use crate::mixer::{Mixer, MixerCommand, PlayCommand, Route};
 use crate::sounds::DecodedSound;
+use crate::voice::{PitchFrame, VoiceParams, VoiceProcessor, VoiceSettings};
+
+/// Room for about five seconds of live pitch graph points (one every 5 ms).
+const PITCH_QUEUE: usize = 1024;
 
 /// Room for commands between two audio callbacks.
 const COMMAND_QUEUE: usize = 256;
@@ -79,6 +83,10 @@ pub struct Shared {
     pub monitor_enabled: AtomicBool,
     pub mic_meter: Meter,
     pub cable_meter: Meter,
+    /// Voice effect settings, read by the mic callback.
+    pub voice: Arc<VoiceParams>,
+    /// Extra delay of the voice effect, in microseconds.
+    voice_latency_us: AtomicU32,
     in_rate: AtomicU32,
     in_period: AtomicU32,
     cable_rate: AtomicU32,
@@ -101,6 +109,8 @@ impl Default for Shared {
             monitor_enabled: AtomicBool::new(false),
             mic_meter: Meter::default(),
             cable_meter: Meter::default(),
+            voice: Arc::new(VoiceParams::default()),
+            voice_latency_us: AtomicU32::new(0),
             in_rate: AtomicU32::new(0),
             in_period: AtomicU32::new(0),
             cable_rate: AtomicU32::new(0),
@@ -138,11 +148,15 @@ pub struct EngineStatus {
     /// Mic callback + buffer + cable callback, in milliseconds. Excludes driver latency.
     pub latency_ms: f32,
     pub monitor_latency_ms: f32,
+    /// Part of the latency added by the voice effect (0 while it is off).
+    pub voice_latency_ms: f32,
     pub sample_rate: u32,
     pub underruns: u64,
     pub overruns: u64,
     pub error: Option<String>,
     pub playing: Vec<PlayingSound>,
+    /// Pitch graph points since the last status read.
+    pub pitch: Vec<PitchFrame>,
 }
 
 /// A sound that is playing right now, for the "tocando 0:02" label and progress bar.
@@ -188,6 +202,7 @@ pub struct AudioEngine {
     cable_commands: Option<HeapProd<MixerCommand>>,
     monitor_commands: Option<HeapProd<MixerCommand>>,
     playbacks: Vec<Playback>,
+    pitch_frames: Option<HeapCons<PitchFrame>>,
 }
 
 impl Default for AudioEngine {
@@ -205,6 +220,7 @@ impl AudioEngine {
             cable_commands: None,
             monitor_commands: None,
             playbacks: Vec::new(),
+            pitch_frames: None,
         }
     }
 
@@ -234,8 +250,27 @@ impl AudioEngine {
             .store(enabled, Ordering::Relaxed);
     }
 
+    /// Applies "Processamento de voz" settings live, without restarting audio.
+    pub fn set_voice(&self, settings: &VoiceSettings) {
+        self.shared.voice.set(settings);
+    }
+
+    pub fn voice(&self) -> VoiceSettings {
+        self.shared.voice.get()
+    }
+
+    /// Time spent on each note (C..B) since the last clear, for "Detectar pela música".
+    pub fn pitch_histogram(&self) -> [f32; 12] {
+        self.shared.voice.histogram()
+    }
+
+    pub fn clear_pitch_histogram(&self) {
+        self.shared.voice.clear_histogram()
+    }
+
     pub fn stop(&mut self) {
         self.running = None;
+        self.pitch_frames = None;
         self.cable_commands = None;
         self.monitor_commands = None;
         self.playbacks.clear();
@@ -296,12 +331,16 @@ impl AudioEngine {
             self.shared.clone(),
         )?;
 
+        let (pitch_tx, pitch_rx) = HeapRb::<PitchFrame>::new(PITCH_QUEUE).split();
         let input = build_input(
             &input_device,
             input_config.sample_format(),
             input_config.into(),
-            cable.is_some().then_some(cable_prod),
-            monitor_prod,
+            Outputs {
+                cable: cable.is_some().then_some(cable_prod),
+                monitor: monitor_prod,
+                pitch: pitch_tx,
+            },
             buffer_frames,
             self.shared.clone(),
         )?;
@@ -321,6 +360,7 @@ impl AudioEngine {
 
         self.cable_commands = cable.is_some().then_some(cable_cmd_tx);
         self.monitor_commands = Some(monitor_cmd_tx);
+        self.pitch_frames = Some(pitch_rx);
         self.running = Some(Running {
             _input: input,
             cable,
@@ -414,6 +454,11 @@ impl AudioEngine {
     /// Reads the meters (resetting their peaks) and the latency estimate.
     pub fn status(&mut self) -> EngineStatus {
         let playing = self.playing();
+        let pitch = self
+            .pitch_frames
+            .as_mut()
+            .map(|rx| rx.pop_iter().collect())
+            .unwrap_or_default();
         let s = &self.shared;
         let (mic_peak, mic_rms) = s.mic_meter.read();
         let (cable_peak, _) = s.cable_meter.read();
@@ -425,7 +470,8 @@ impl AudioEngine {
                 frames as f32 * 1000.0 / rate as f32
             }
         };
-        let in_ms = ms(s.in_period.load(Ordering::Relaxed), in_rate);
+        let voice_latency_ms = s.voice_latency_us.load(Ordering::Relaxed) as f32 / 1000.0;
+        let in_ms = ms(s.in_period.load(Ordering::Relaxed), in_rate) + voice_latency_ms;
         let latency_ms = in_ms
             + ms(s.cable_fill.load(Ordering::Relaxed), in_rate)
             + ms(
@@ -447,11 +493,13 @@ impl AudioEngine {
             cable_peak,
             latency_ms,
             monitor_latency_ms,
+            voice_latency_ms,
             sample_rate: in_rate,
             underruns: s.underruns.load(Ordering::Relaxed),
             overruns: s.overruns.load(Ordering::Relaxed),
             error: s.last_error.lock().ok().and_then(|e| e.clone()),
             playing,
+            pitch,
         }
     }
 }
@@ -491,8 +539,16 @@ struct InputState {
     channels: usize,
     mono: Vec<f32>,
     gain: SmoothedGain,
+    voice: Option<VoiceProcessor>,
     max_fill: usize,
     shared: Arc<Shared>,
+}
+
+/// Where the mic callback sends its audio.
+struct Outputs {
+    cable: Option<HeapProd<f32>>,
+    monitor: HeapProd<f32>,
+    pitch: HeapProd<PitchFrame>,
 }
 
 impl InputState {
@@ -503,7 +559,13 @@ impl InputState {
         for x in self.mono.iter_mut() {
             *x *= self.gain.next(target_gain);
         }
+        // The meter shows your real voice; the effect comes after it.
         s.mic_meter.record(&self.mono);
+        if let Some(voice) = self.voice.as_mut() {
+            voice.process(&mut self.mono);
+            s.voice_latency_us
+                .store((voice.latency_ms() * 1000.0) as u32, Ordering::Relaxed);
+        }
         s.in_period.store(self.mono.len() as u32, Ordering::Relaxed);
 
         let max_fill = self.max_fill.max(self.mono.len() * 8);
@@ -532,18 +594,22 @@ fn build_input(
     device: &cpal::Device,
     format: SampleFormat,
     config: StreamConfig,
-    cable: Option<HeapProd<f32>>,
-    monitor: HeapProd<f32>,
+    outputs: Outputs,
     buffer_frames: usize,
     shared: Arc<Shared>,
 ) -> Result<cpal::Stream, EngineError> {
     shared.in_rate.store(config.sample_rate, Ordering::Relaxed);
     let state = InputState {
-        cable,
-        monitor,
+        cable: outputs.cable,
+        monitor: outputs.monitor,
         channels: config.channels as usize,
         mono: Vec::with_capacity(8192),
         gain: SmoothedGain::new(shared.mic_gain.load(), config.sample_rate, 20.0),
+        voice: Some(VoiceProcessor::new(
+            config.sample_rate,
+            shared.voice.clone(),
+            Some(outputs.pitch),
+        )),
         max_fill: buffer_frames * 6,
         shared,
     };
@@ -850,6 +916,7 @@ mod tests {
             channels: 2,
             mono: Vec::new(),
             gain: SmoothedGain::new(1.0, 48_000, 0.001),
+            voice: None,
             max_fill: 4800,
             shared: shared.clone(),
         }
