@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Cable, Headphones, Mic, RefreshCw } from "lucide-react";
 import { DiscordSteps } from "../components/DiscordSteps";
 import { HotkeyCapture } from "../components/HotkeyCapture";
+import { MouseCard } from "../components/MouseCard";
 import type { Sounds } from "../lib/useSounds";
 import { DeviceSelect } from "../components/DeviceSelect";
 import { Slider } from "../components/Slider";
@@ -157,6 +158,8 @@ export function SettingsPage({ audio, sounds }: { audio: Audio; sounds: Sounds }
             <HotkeyList sounds={sounds} />
           </div>
         </section>
+
+        <MouseCard audio={audio} sounds={sounds} />
 
         <section className="card settings-card">
           <h3>Ligar no Discord</h3>

@@ -206,6 +206,15 @@ export function createMockBackend(): Backend {
     getAutostart: async () => autostart,
     setAutostart: async (enabled) => (autostart = enabled),
     onSettings: async () => () => {},
+    // In the browser, F13/F14/F15 pretend to be the mouse buttons.
+    onHotkeyFired: async (cb) => {
+      const onKey = (e: KeyboardEvent) => {
+        const slot = { F13: sounds[0]?.id, F14: sounds[1]?.id, F15: "stopAll" }[e.code];
+        if (slot) cb(slot);
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    },
     webSearch: async (query, page) => {
       await new Promise((r) => setTimeout(r, 300));
       if (new URLSearchParams(location.search).has("offline")) throw "não deu para abrir o Myinstants (sem internet?)";
