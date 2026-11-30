@@ -38,6 +38,7 @@ function demoSound(i: number, name: string, icon: string, color: string, volume:
     icon,
     color,
     hotkey: HOTKEYS[i] ?? null,
+    favorite: i < 3,
     durationMs,
     sampleRate: 44100,
     peakDb: -1.2 - i * 0.7,
@@ -86,7 +87,11 @@ export function createMockBackend(): Backend {
       { name: "Trap pesado", voice: { ...DEFAULT_VOICE, strength: 1, humanize: 0 } },
       { name: "Natural", voice: { ...DEFAULT_VOICE, strength: 0.4, humanize: 0.5 } },
     ],
+    closeToTray: true,
+    // `?setup` shows the first-run guide.
+    setupDone: !new URLSearchParams(location.search).has("setup"),
   };
+  let autostart = false;
   // A sung melody around A3 with vibrato and glides between notes, plus pauses.
   const MELODY = [55, 57, 57, 59, 57, 55, 53, 55, 57, 59];
   let sungTime = 0;
@@ -194,6 +199,13 @@ export function createMockBackend(): Backend {
       settings = { ...settings, voicePresets: settings.voicePresets.filter((p) => p.name !== name) };
       return settings;
     },
+    setAppPrefs: async (patch) => {
+      settings = { ...settings, ...patch };
+      return settings;
+    },
+    getAutostart: async () => autostart,
+    setAutostart: async (enabled) => (autostart = enabled),
+    onSettings: async () => () => {},
     startKeyDetection: async () => {},
     detectKey: async () => ({ root: 9, mode: "minor" }),
     checkHotkey: async (accelerator) => {

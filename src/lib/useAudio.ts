@@ -5,6 +5,7 @@ import {
   IDLE_STATUS,
   type DevicePatch,
   type EngineStatus,
+  type AppPrefsPatch,
   type HotkeyPatch,
   type Key,
   type LevelsPatch,
@@ -41,6 +42,12 @@ export interface Audio {
   deletePreset(name: string): void;
   /** "Detectar pela música": listens for `ms`, then resolves with the key (null = not sure). */
   detectKey(ms: number): Promise<Key | null>;
+
+  setAppPrefs(patch: AppPrefsPatch): void;
+  /** null while unknown. */
+  autostart: boolean | null;
+  /** Resolves with an error message, or null when it worked. */
+  setAutostart(enabled: boolean): Promise<string | null>;
 }
 
 export function useAudio(): Audio {
@@ -50,15 +57,19 @@ export function useAudio(): Audio {
   const [levels, setLevelsState] = useState<Levels>({ mic: 0, cable: 0, micLinear: 0 });
   const lastTick = useRef(performance.now());
   const pitchHistory = useRef<PitchFrame[]>([]);
+  const [autostart, setAutostartState] = useState<boolean | null>(null);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
+    let unlistenSettings: (() => void) | undefined;
     let cancelled = false;
     (async () => {
       const backend = await getBackend();
       if (cancelled) return;
       backendRef.current = backend;
       setSnapshot(await backend.getSnapshot());
+      backend.getAutostart().then(setAutostartState, () => setAutostartState(false));
+      unlistenSettings = await backend.onSettings((settings) => setSnapshot((s) => s && { ...s, settings }));
       unlisten = await backend.onStatus((s) => {
         const now = performance.now();
         const dt = (now - lastTick.current) / 1000;
@@ -79,6 +90,7 @@ export function useAudio(): Audio {
     return () => {
       cancelled = true;
       unlisten?.();
+      unlistenSettings?.();
     };
   }, []);
 
@@ -138,6 +150,24 @@ export function useAudio(): Audio {
     return backend.detectKey();
   }, []);
 
+  const setAppPrefs = useCallback((patch: AppPrefsPatch) => {
+    const backend = backendRef.current;
+    if (!backend) return;
+    setSnapshot((s) => s && { ...s, settings: { ...s.settings, ...patch } });
+    backend.setAppPrefs(patch).then((settings) => setSnapshot((s) => s && { ...s, settings }));
+  }, []);
+
+  const setAutostart = useCallback(async (enabled: boolean) => {
+    const backend = backendRef.current;
+    if (!backend) return null;
+    try {
+      setAutostartState(await backend.setAutostart(enabled));
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  }, []);
+
   return {
     snapshot,
     status,
@@ -152,5 +182,8 @@ export function useAudio(): Audio {
     savePreset,
     deletePreset,
     detectKey,
+    setAppPrefs,
+    autostart,
+    setAutostart,
   };
 }

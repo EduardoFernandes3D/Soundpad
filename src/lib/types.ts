@@ -34,6 +34,15 @@ export interface Settings {
   stopAllHotkey: string | null;
   voice: VoiceSettings;
   voicePresets: VoicePreset[];
+  /** Closing the window keeps SoundPad in the tray. */
+  closeToTray: boolean;
+  /** First-run guide finished or skipped. */
+  setupDone: boolean;
+}
+
+export interface AppPrefsPatch {
+  closeToTray?: boolean;
+  setupDone?: boolean;
 }
 
 // ── voice ──
@@ -145,6 +154,7 @@ export interface SoundEntry {
   icon: string;
   color: string;
   hotkey: string | null;
+  favorite: boolean;
 }
 
 /** A sound plus facts from decoding it. */

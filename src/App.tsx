@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { FolderClosed } from "lucide-react";
 import { BottomBar } from "./components/BottomBar";
 import { Sidebar, type Page } from "./components/Sidebar";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { SetupGuide } from "./components/SetupGuide";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SoundpadPage } from "./pages/SoundpadPage";
 import { VoicePage } from "./pages/VoicePage";
@@ -37,13 +37,14 @@ export function App() {
         <div className="content">
         {page === "soundpad" && <SoundpadPage audio={audio} sounds={sounds} />}
         {page === "voz" && <VoicePage audio={audio} />}
-        {page === "biblioteca" && (
-          <PlaceholderPage icon={FolderClosed} title="Biblioteca" text="Pastas, busca e favoritos chegam na fase 5." />
-        )}
+        {page === "biblioteca" && <LibraryPage sounds={sounds} />}
         {page === "config" && <SettingsPage audio={audio} sounds={sounds} />}
         </div>
         <BottomBar audio={audio} />
       </main>
+      {audio.snapshot && !audio.snapshot.settings.setupDone && (
+        <SetupGuide audio={audio} onDone={() => audio.setAppPrefs({ setupDone: true })} />
+      )}
     </div>
   );
 }

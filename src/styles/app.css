@@ -1591,3 +1591,249 @@ button.empty-sounds:hover {
 .voice-toggle .hint {
   margin-left: 10px;
 }
+
+/* ── biblioteca (phase 5) ───────────────────────────────── */
+
+.library-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--raised);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.filter-chip .count {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.filter-chip[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--text);
+}
+
+.filter-chip[aria-checked="true"] .count {
+  color: var(--accent-text);
+}
+
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sort select {
+  padding: 6px 10px;
+  border: 1px solid var(--raised);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.library-card {
+  padding: 8px;
+}
+
+.library-row {
+  display: grid;
+  grid-template-columns: 32px 32px minmax(0, 1fr) 72px 72px 140px 96px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+}
+
+.library-row:not(.head):hover {
+  background: var(--raised);
+}
+
+.library-row.playing {
+  background: var(--accent-tint);
+}
+
+.library-row.head {
+  color: var(--text-4);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.library-row .mono {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.name-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.name-cell .grow {
+  display: flex;
+  flex-direction: column;
+}
+
+.name-cell strong,
+.name-cell .sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name-cell .sub {
+  color: var(--text-4);
+  font-size: 12px;
+}
+
+.name-cell .sub.error {
+  color: var(--red);
+}
+
+.icon-button.star {
+  color: var(--text-4);
+}
+
+.icon-button.star.on {
+  color: var(--yellow);
+}
+
+.icon-button.play {
+  border-radius: 16px;
+  background: var(--raised);
+  color: var(--text);
+}
+
+.icon-button.play:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.library-row .actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.library-empty {
+  padding: 16px 12px;
+}
+
+/* ── first-run guide (phase 5) ──────────────────────────── */
+
+.modal.setup {
+  width: 640px;
+}
+
+.modal.setup h2 {
+  margin: 6px 0 16px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.setup-steps {
+  display: flex;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-4);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.setup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-steps .n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--raised);
+  font-size: 12px;
+}
+
+.setup-steps li.now {
+  color: var(--text);
+}
+
+.setup-steps li.now .n {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.setup-steps li.done {
+  color: var(--text-2);
+}
+
+.setup-steps li.done .n {
+  background: var(--green);
+  color: var(--on-accent);
+}
+
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.setup-body > .button {
+  align-self: flex-start;
+}
+
+.setup-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--yellow) 14%, var(--panel));
+  color: var(--yellow);
+  font-weight: 600;
+}
+
+.setup-status.ok {
+  background: color-mix(in srgb, var(--green) 12%, var(--panel));
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.setup-status.ok svg {
+  color: var(--green);
+}
+
+.hint.ok {
+  color: var(--green);
+}

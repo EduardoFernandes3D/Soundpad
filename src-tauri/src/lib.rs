@@ -3,6 +3,7 @@
 mod hotkeys;
 mod library;
 mod settings;
+mod tray;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use soundpad_audio::{
     AudioEngine, DeviceList, DeviceSelection, EngineStatus, Key, PlayOptions, Route, VoiceSettings,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use hotkeys::Action;
@@ -251,7 +253,7 @@ fn clean_voice(mut v: VoiceSettings) -> VoiceSettings {
 
 /// Live change from the Voz screen or the Soundpad header.
 #[tauri::command]
-fn set_voice(voice: VoiceSettings, state: State<'_, AppState>) -> Settings {
+fn set_voice(voice: VoiceSettings, app: AppHandle, state: State<'_, AppState>) -> Settings {
     let settings = {
         let mut s = state.settings.lock().expect("settings lock");
         s.voice = clean_voice(voice);
@@ -259,7 +261,78 @@ fn set_voice(voice: VoiceSettings, state: State<'_, AppState>) -> Settings {
     };
     state.apply_levels(&settings);
     state.persist(&settings);
+    if let Some(tray) = app.try_state::<tray::TrayMenu>() {
+        tray.set_voice(settings.voice.enabled);
+    }
     settings
+}
+
+/// Tray menu "Processamento de voz": flips it and tells the window.
+pub(crate) fn toggle_voice(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let settings = {
+        let Ok(mut s) = state.settings.lock() else {
+            return;
+        };
+        s.voice.enabled = !s.voice.enabled;
+        s.clone()
+    };
+    state.apply_levels(&settings);
+    state.persist(&settings);
+    if let Some(tray) = app.try_state::<tray::TrayMenu>() {
+        tray.set_voice(settings.voice.enabled);
+    }
+    let _ = app.emit("settings://changed", &settings);
+}
+
+/// Tray menu "Parar tudo".
+pub(crate) fn stop_everything(app: &AppHandle) {
+    if let Ok(mut engine) = app.state::<AppState>().engine.lock() {
+        engine.stop_all();
+    }
+}
+
+// ── app preferences ──────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppPrefsPatch {
+    close_to_tray: Option<bool>,
+    setup_done: Option<bool>,
+}
+
+#[tauri::command]
+fn set_app_prefs(patch: AppPrefsPatch, state: State<'_, AppState>) -> Settings {
+    let settings = {
+        let mut s = state.settings.lock().expect("settings lock");
+        if let Some(v) = patch.close_to_tray {
+            s.close_to_tray = v;
+        }
+        if let Some(v) = patch.setup_done {
+            s.setup_done = v;
+        }
+        s.clone()
+    };
+    state.persist(&settings);
+    settings
+}
+
+/// "Iniciar com o Windows" (stored by Windows itself, not in settings.json).
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool, app: AppHandle) -> Result<bool, String> {
+    let launcher = app.autolaunch();
+    let result = if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    result.map_err(|e| format!("não deu para mudar a inicialização com o Windows: {e}"))?;
+    Ok(launcher.is_enabled().unwrap_or(enabled))
 }
 
 /// "Salvar como…" (same name replaces).
@@ -515,6 +588,10 @@ fn spawn_meter_loop(app: AppHandle) {
         .expect("spawn meter thread");
 }
 
+/// Passed by "Iniciar com o Windows" so SoundPad starts in the tray.
+const STARTED_HIDDEN_ARG: &str = "--minimized";
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
@@ -530,11 +607,27 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::show_window(app);
         }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![STARTED_HIDDEN_ARG]),
+        ))
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let to_tray = window
+                    .app_handle()
+                    .state::<AppState>()
+                    .settings
+                    .lock()
+                    .map(|s| s.close_to_tray)
+                    .unwrap_or(true);
+                if to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let path = settings_path(config_dir);
@@ -554,6 +647,15 @@ pub fn run() {
             app.manage(state);
             sync_hotkeys(app.handle());
             spawn_meter_loop(app.handle().clone());
+            if let Err(err) = tray::build(app.handle(), settings.voice.enabled) {
+                log::error!("could not create the tray icon: {err}");
+            }
+            // Started with Windows: stay next to the clock instead of popping up.
+            if std::env::args().any(|a| a == STARTED_HIDDEN_ARG) {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -579,7 +681,10 @@ pub fn run() {
             save_voice_preset,
             delete_voice_preset,
             start_key_detection,
-            detect_key
+            detect_key,
+            set_app_prefs,
+            get_autostart,
+            set_autostart
         ])
         .run(tauri::generate_context!())
         .expect("error while running SoundPad");

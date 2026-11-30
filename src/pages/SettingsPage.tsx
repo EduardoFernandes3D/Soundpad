@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { AlertTriangle, Cable, Headphones, Mic, RefreshCw } from "lucide-react";
+import { DiscordSteps } from "../components/DiscordSteps";
 import { HotkeyCapture } from "../components/HotkeyCapture";
 import type { Sounds } from "../lib/useSounds";
 import { DeviceSelect } from "../components/DeviceSelect";
@@ -8,6 +10,7 @@ import { formatLatency, percent } from "../lib/meter";
 import type { Audio } from "../lib/useAudio";
 
 export function SettingsPage({ audio, sounds }: { audio: Audio; sounds: Sounds }) {
+  const [autostartError, setAutostartError] = useState<string | null>(null);
   const { snapshot, status, setDevices, setLevels, rescan, setHotkeys } = audio;
   if (!snapshot) return null;
   const { devices, settings, active } = snapshot;
@@ -166,24 +169,43 @@ export function SettingsPage({ audio, sounds }: { audio: Audio; sounds: Sounds }
               </span>
             </div>
           )}
-          <ol className="steps">
-            <li>
-              No Discord, abra <b>Configurações › Voz e vídeo</b>.
-            </li>
-            <li>
-              Em <b>Dispositivo de entrada</b>, escolha <b>CABLE Output (VB-Audio Virtual Cable)</b>.
-            </li>
-            <li>
-              Em <b>Detecção de voz</b>, desligue <b>Determinar automaticamente a sensibilidade</b> e deixe a barra
-              bem baixa, para sons baixos e finais de som não serem cortados.
-            </li>
-            <li>
-              Em <b>Supressão de ruído</b>, escolha <b>Nenhuma</b>. O Krisp corta efeitos sonoros e notas cantadas.
-            </li>
-            <li>
-              Fale normalmente: a barra "Indo para o Discord" do SoundPad e a bolinha do Discord devem mexer juntas.
-            </li>
-          </ol>
+          <DiscordSteps />
+        </section>
+
+        <section className="card settings-card">
+          <h3>Aplicativo</h3>
+          <div className="field-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Iniciar com o Windows</div>
+              <div className="hint">Abre escondido ao lado do relógio, pronto para os atalhos.</div>
+            </div>
+            <Switch
+              small
+              label="Iniciar com o Windows"
+              checked={audio.autostart ?? false}
+              onChange={(on) => audio.setAutostart(on).then(setAutostartError)}
+            />
+          </div>
+          {autostartError && <div className="warn error">{autostartError}</div>}
+          <div className="field-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Fechar para a bandeja</div>
+              <div className="hint">
+                {settings.closeToTray
+                  ? "O X esconde a janela; o SoundPad continua tocando e ouvindo atalhos."
+                  : "O X fecha o SoundPad de vez."}
+              </div>
+            </div>
+            <Switch
+              small
+              label="Fechar para a bandeja"
+              checked={settings.closeToTray}
+              onChange={(closeToTray) => audio.setAppPrefs({ closeToTray })}
+            />
+          </div>
+          <button className="link" style={{ alignSelf: "flex-start" }} onClick={() => audio.setAppPrefs({ setupDone: false })}>
+            Abrir o guia de primeira vez
+          </button>
         </section>
 
         <section className="card settings-card">
