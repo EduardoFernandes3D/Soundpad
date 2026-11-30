@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getBackend, SOUND_EXTENSIONS } from "./backend";
-import type { ImportResult, PlayingSound, PlayOptions, SoundEntry, SoundView } from "./types";
+import type { ImportResult, LibraryState, PlayingSound, PlayOptions, SoundEntry, SoundView } from "./types";
 
 export interface Sounds {
   sounds: SoundView[];
+  hotkeyErrors: Record<string, string>;
   loaded: boolean;
   /** Playing info by sound id (the longest-running play if overlapping). */
   playing: Map<string, PlayingSound>;
@@ -23,6 +24,11 @@ export interface Sounds {
 
 export function useSounds(statusPlaying: PlayingSound[]): Sounds {
   const [sounds, setSounds] = useState<SoundView[]>([]);
+  const [hotkeyErrors, setHotkeyErrors] = useState<Record<string, string>>({});
+  const applyLibrary = useCallback((lib: LibraryState) => {
+    setSounds(lib.sounds);
+    setHotkeyErrors(lib.hotkeyErrors);
+  }, []);
   const [loaded, setLoaded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [lastImport, setLastImport] = useState<ImportResult | null>(null);
@@ -44,9 +50,9 @@ export function useSounds(statusPlaying: PlayingSound[]): Sounds {
     let cancelled = false;
     (async () => {
       const backend = await getBackend();
-      const list = await backend.listSounds();
+      const lib = await backend.listSounds();
       if (cancelled) return;
-      setSounds(list);
+      applyLibrary(lib);
       setLoaded(true);
       unlisten = await backend.onFileDrop((e) => {
         if (e.type === "over") setDragging(true);
@@ -61,7 +67,7 @@ export function useSounds(statusPlaying: PlayingSound[]): Sounds {
       cancelled = true;
       unlisten?.();
     };
-  }, [importPaths]);
+  }, [importPaths, applyLibrary]);
 
   const playing = useMemo(() => {
     const byKey = new Map(sounds.map((s) => [s.key, s.id]));
@@ -83,6 +89,7 @@ export function useSounds(statusPlaying: PlayingSound[]): Sounds {
 
   return {
     sounds,
+    hotkeyErrors,
     loaded,
     playing,
     dragging,
@@ -102,13 +109,11 @@ export function useSounds(statusPlaying: PlayingSound[]): Sounds {
     },
     update: async (sound) => {
       const b = await getBackend();
-      const view = await b.updateSound(sound);
-      setSounds((list) => list.map((s) => (s.id === view.id ? view : s)));
+      applyLibrary(await b.updateSound(sound));
     },
     remove: async (id) => {
       const b = await getBackend();
-      await b.removeSound(id);
-      setSounds((list) => list.filter((s) => s.id !== id));
+      applyLibrary(await b.removeSound(id));
     },
     waveform: async (id) => (await getBackend()).soundWaveform(id),
   };

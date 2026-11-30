@@ -1139,3 +1139,52 @@ button.empty-sounds:hover {
   color: var(--text-2);
   font-size: 13px;
 }
+
+/* ── hotkeys (phase 3) ──────────────────────────────────── */
+
+.hotkey-box {
+  cursor: pointer;
+}
+
+.hotkey-box:hover {
+  border-color: var(--accent);
+}
+
+.hotkey-box.listening {
+  border-style: solid;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--sidebar));
+  color: var(--text);
+}
+
+.kbd.broken {
+  background: color-mix(in srgb, var(--red) 30%, var(--raised));
+  color: #ffb3b5;
+}
+
+.field-error {
+  color: #ff8a8d;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.hotkey-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hotkey-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.hotkey-list .kbd {
+  min-width: 56px;
+  text-align: center;
+}

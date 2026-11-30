@@ -20,6 +20,10 @@ pub struct Settings {
     /// "Me ouvir no fone".
     pub monitor_enabled: bool,
     pub monitor_volume: f32,
+    /// Global shortcuts on or off (e.g. while typing in a game chat).
+    pub hotkeys_enabled: bool,
+    /// Global shortcut for "Parar tudo".
+    pub stop_all_hotkey: Option<String>,
 }
 
 impl Default for Settings {
@@ -30,6 +34,8 @@ impl Default for Settings {
             master_volume: 0.8,
             monitor_enabled: false,
             monitor_volume: 0.8,
+            hotkeys_enabled: true,
+            stop_all_hotkey: Some("Ctrl+Alt+Shift+0".into()),
         }
     }
 }

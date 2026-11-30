@@ -30,6 +30,8 @@ export interface Settings {
   masterVolume: number;
   monitorEnabled: boolean;
   monitorVolume: number;
+  hotkeysEnabled: boolean;
+  stopAllHotkey: string | null;
 }
 
 export interface Snapshot {
@@ -37,6 +39,19 @@ export interface Snapshot {
   settings: Settings;
   active: DeviceSelection;
   error: string | null;
+  /** Sound id (or "stopAll") → why its shortcut is not active. */
+  hotkeyErrors: Record<string, string>;
+}
+
+/** The sound grid plus shortcut problems. */
+export interface LibraryState {
+  sounds: SoundView[];
+  hotkeyErrors: Record<string, string>;
+}
+
+export interface HotkeyPatch {
+  enabled?: boolean;
+  stopAll?: string | null;
 }
 
 export interface EngineStatus {

@@ -27,7 +27,7 @@ export function SoundpadPage({ audio, sounds }: { audio: Audio; sounds: Sounds }
         <div className="section-head">
           <div>
             <h2>Sons</h2>
-            <p>Clique para tocar no Discord. Clique direito para editar.</p>
+            <p>Clique ou aperte o atalho para tocar no Discord. Clique direito para editar.</p>
           </div>
           <div className="section-actions">
             {sounds.sounds.length > 0 && (
@@ -64,6 +64,7 @@ export function SoundpadPage({ audio, sounds }: { audio: Audio; sounds: Sounds }
               <SoundTile
                 key={s.id}
                 sound={s}
+                hotkeyError={sounds.hotkeyErrors[s.id]}
                 playing={sounds.playing.get(s.id)}
                 onPlay={() => sounds.trigger(s.id)}
                 onEdit={() => setEditing(s.id)}

@@ -2,7 +2,10 @@
 // Add `?nocable` to the URL to see the "cable missing" state.
 
 import type { Backend, FileDropEvent } from "./backend";
+import { problem, sameHotkey } from "./hotkey";
 import type { DeviceInfo, EngineStatus, PlayingSound, Settings, Snapshot, SoundView } from "./types";
+
+const HOTKEYS = ["F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", null];
 
 const DEMO: [string, string, string, number, number][] = [
   // name, icon, color, volume, duration ms
@@ -32,7 +35,7 @@ function demoSound(i: number, name: string, icon: string, color: string, volume:
     onRepeat: "restart",
     icon,
     color,
-    hotkey: null,
+    hotkey: HOTKEYS[i] ?? null,
     durationMs,
     sampleRate: 44100,
     peakDb: -1.2 - i * 0.7,
@@ -74,7 +77,15 @@ export function createMockBackend(): Backend {
     masterVolume: 0.8,
     monitorEnabled: false,
     monitorVolume: 0.8,
+    hotkeysEnabled: true,
+    stopAllHotkey: "Ctrl+Alt+Shift+0",
   };
+  const hotkeyErrors = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    if (new URLSearchParams(location.search).has("taken")) errors[sounds[2]?.id ?? ""] = "outro programa já usa esse atalho; escolha outro";
+    return errors;
+  };
+  const libraryState = () => ({ sounds, hotkeyErrors: hotkeyErrors() });
 
   const empty = new URLSearchParams(location.search).has("empty");
   let sounds: SoundView[] = empty ? [] : DEMO.map(([n, ic, c, v, d], i) => demoSound(i, n, ic, c, v, d));
@@ -95,6 +106,7 @@ export function createMockBackend(): Backend {
       monitor: settings.devices.monitor ?? outputs[0].id,
     },
     error: null,
+    hotkeyErrors: hotkeyErrors(),
   });
 
   return {
@@ -109,7 +121,7 @@ export function createMockBackend(): Backend {
     },
     rescanDevices: async () => snapshot(),
 
-    listSounds: async () => sounds,
+    listSounds: async () => libraryState(),
     importSounds: async (paths) => {
       const added = paths.map((p, i) => {
         const name = p.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
@@ -121,11 +133,24 @@ export function createMockBackend(): Backend {
     updateSound: async (sound) => {
       const current = find(sound.id)!;
       const updated = { ...current, ...sound };
-      sounds = sounds.map((s) => (s.id === sound.id ? updated : s));
-      return updated;
+      sounds = sounds.map((s) =>
+        s.id === sound.id ? updated : sameHotkey(s.hotkey, sound.hotkey) ? { ...s, hotkey: null } : s,
+      );
+      return libraryState();
     },
     removeSound: async (id) => {
       sounds = sounds.filter((s) => s.id !== id);
+      return libraryState();
+    },
+    pauseHotkeys: async () => {},
+    setHotkeySettings: async (patch) => {
+      if (patch.enabled !== undefined) settings = { ...settings, hotkeysEnabled: patch.enabled };
+      if (patch.stopAll !== undefined) settings = { ...settings, stopAllHotkey: patch.stopAll };
+      return snapshot();
+    },
+    checkHotkey: async (accelerator) => {
+      const p = problem(accelerator);
+      if (p) throw p;
     },
     reorderSounds: async (ids) => {
       sounds = ids.map((id) => find(id)!).filter(Boolean);

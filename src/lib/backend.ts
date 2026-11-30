@@ -4,13 +4,14 @@
 import type {
   DevicePatch,
   EngineStatus,
+  HotkeyPatch,
   ImportResult,
   LevelsPatch,
+  LibraryState,
   PlayOptions,
   Settings,
   Snapshot,
   SoundEntry,
-  SoundView,
 } from "./types";
 
 /** Drag-and-drop of files onto the window. */
@@ -26,10 +27,10 @@ export interface Backend {
   rescanDevices(): Promise<Snapshot>;
   onStatus(cb: (status: EngineStatus) => void): Promise<() => void>;
 
-  listSounds(): Promise<SoundView[]>;
+  listSounds(): Promise<LibraryState>;
   importSounds(paths: string[]): Promise<ImportResult>;
-  updateSound(sound: SoundEntry): Promise<SoundView>;
-  removeSound(id: string): Promise<void>;
+  updateSound(sound: SoundEntry): Promise<LibraryState>;
+  removeSound(id: string): Promise<LibraryState>;
   reorderSounds(ids: string[]): Promise<void>;
   soundWaveform(id: string): Promise<number[]>;
   triggerSound(id: string): Promise<void>;
@@ -40,6 +41,12 @@ export interface Backend {
   /** Opens the system file picker; resolves to the chosen paths. */
   pickSoundFiles(): Promise<string[]>;
   onFileDrop(cb: (e: FileDropEvent) => void): Promise<() => void>;
+
+  /** Turns global shortcuts off while the capture box listens. */
+  pauseHotkeys(paused: boolean): Promise<void>;
+  setHotkeySettings(patch: HotkeyPatch): Promise<Snapshot>;
+  /** Rejects with the reason when a shortcut can't be used. */
+  checkHotkey(accelerator: string): Promise<void>;
 }
 
 export const SOUND_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "aif", "aiff", "opus"];
@@ -67,6 +74,9 @@ async function tauriBackend(): Promise<Backend> {
     setPlayingVolume: (id, volume) => invoke("set_playing_volume", { id, volume }),
     stopSound: (id) => invoke("stop_sound", { id }),
     stopAll: () => invoke("stop_all"),
+    pauseHotkeys: (paused) => invoke("pause_hotkeys", { paused }),
+    setHotkeySettings: (patch) => invoke("set_hotkey_settings", { patch }),
+    checkHotkey: (accelerator) => invoke("check_hotkey", { accelerator }),
     pickSoundFiles: async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const picked = await open({

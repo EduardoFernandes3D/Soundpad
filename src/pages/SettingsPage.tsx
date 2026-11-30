@@ -1,12 +1,14 @@
 import { AlertTriangle, Cable, Headphones, Mic, RefreshCw } from "lucide-react";
+import { HotkeyCapture } from "../components/HotkeyCapture";
+import type { Sounds } from "../lib/useSounds";
 import { DeviceSelect } from "../components/DeviceSelect";
 import { Slider } from "../components/Slider";
 import { Switch } from "../components/Switch";
 import { formatLatency, percent } from "../lib/meter";
 import type { Audio } from "../lib/useAudio";
 
-export function SettingsPage({ audio }: { audio: Audio }) {
-  const { snapshot, status, setDevices, setLevels, rescan } = audio;
+export function SettingsPage({ audio, sounds }: { audio: Audio; sounds: Sounds }) {
+  const { snapshot, status, setDevices, setLevels, rescan, setHotkeys } = audio;
   if (!snapshot) return null;
   const { devices, settings, active } = snapshot;
   const hasCable = devices.outputs.some((d) => d.isVirtualCable);
@@ -125,6 +127,35 @@ export function SettingsPage({ audio }: { audio: Audio }) {
         </section>
 
         <section className="card settings-card">
+          <div className="field-row">
+            <h3>Atalhos globais</h3>
+            <Switch
+              small
+              label="Atalhos globais ligados"
+              checked={settings.hotkeysEnabled}
+              onChange={(enabled) => setHotkeys({ enabled })}
+            />
+          </div>
+          <span className="hint">
+            {settings.hotkeysEnabled
+              ? "Funcionam mesmo com o jogo ou o Discord em primeiro plano. Desligue para digitar sem disparar sons."
+              : "Desligados: os sons só tocam clicando no SoundPad."}
+          </span>
+          <div className="field">
+            <span className="label">Parar tudo</span>
+            <HotkeyCapture
+              value={settings.stopAllHotkey}
+              onChange={(stopAll) => setHotkeys({ stopAll })}
+              error={snapshot.hotkeyErrors.stopAll}
+            />
+          </div>
+          <div className="field">
+            <span className="label">Sons com atalho</span>
+            <HotkeyList sounds={sounds} />
+          </div>
+        </section>
+
+        <section className="card settings-card">
           <h3>Ligar no Discord</h3>
           {!hasCable && (
             <div className="warn">
@@ -181,5 +212,26 @@ export function SettingsPage({ audio }: { audio: Audio }) {
         </section>
       </div>
     </>
+  );
+}
+
+function HotkeyList({ sounds }: { sounds: Sounds }) {
+  const withKeys = sounds.sounds.filter((s) => s.hotkey);
+  if (withKeys.length === 0) {
+    return <span className="hint">Nenhum ainda. Clique direito num som e escolha um atalho.</span>;
+  }
+  return (
+    <ul className="hotkey-list">
+      {withKeys.map((s) => {
+        const error = sounds.hotkeyErrors[s.id];
+        return (
+          <li key={s.id}>
+            <span className={`kbd${error ? " broken" : ""}`}>{s.hotkey}</span>
+            <span className="grow">{s.name}</span>
+            {error && <span className="field-error">{error}</span>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

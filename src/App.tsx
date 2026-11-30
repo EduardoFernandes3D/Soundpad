@@ -13,7 +13,8 @@ export function App() {
   const sounds = useSounds(audio.status.playing);
   const [page, setPage] = useState<Page>(() => (location.hash.slice(1) as Page) || "soundpad");
 
-  // Esc = "Parar tudo" while SoundPad has focus (global hotkeys come in phase 3).
+  // Esc = "Parar tudo" while SoundPad has focus. The global "Parar tudo" shortcut is
+  // set in Configurações (a global Esc would steal Esc from every game).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") sounds.stopAll();
@@ -40,7 +41,7 @@ export function App() {
         {page === "biblioteca" && (
           <PlaceholderPage icon={FolderClosed} title="Biblioteca" text="Pastas, busca e favoritos chegam na fase 5." />
         )}
-        {page === "config" && <SettingsPage audio={audio} />}
+        {page === "config" && <SettingsPage audio={audio} sounds={sounds} />}
         </div>
         <BottomBar audio={audio} />
       </main>

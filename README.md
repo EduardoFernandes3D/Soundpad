@@ -10,8 +10,8 @@ The UI is in Brazilian Portuguese. The design lives in Paper ("SoundPad — Dark
 | --- | --- | --- |
 | 1 | Audio core: mic → virtual cable, "Me ouvir no fone", level meters, latency readout | done, testing on Windows |
 | 2 | Soundboard: import, play into the cable and headphones, per-sound volume and trim, "Parar tudo" | done, testing on Windows |
-| 3 | Global hotkeys | next |
-| 4 | Voice effects and autotune | |
+| 3 | Global hotkeys: per-sound shortcuts, "Parar tudo" shortcut, conflict and "taken by another app" warnings | done, testing on Windows |
+| 4 | Voice effects and autotune | next |
 | 5 | Polish, tray, Biblioteca, installer | |
 | 6 | Logi Options+ mouse buttons | |
 

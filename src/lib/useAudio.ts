@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getBackend, type Backend } from "./backend";
 import { decay, meterPosition } from "./meter";
-import { IDLE_STATUS, type DevicePatch, type EngineStatus, type LevelsPatch, type Snapshot } from "./types";
+import {
+  IDLE_STATUS,
+  type DevicePatch,
+  type EngineStatus,
+  type HotkeyPatch,
+  type LevelsPatch,
+  type Snapshot,
+} from "./types";
 
 /** Meter values after ballistics, 0..1 on the -60..0 dB scale, plus the raw peaks. */
 export interface Levels {
@@ -16,6 +23,7 @@ export interface Audio {
   levels: Levels;
   setDevices(patch: DevicePatch): void;
   setLevels(patch: LevelsPatch): void;
+  setHotkeys(patch: HotkeyPatch): void;
   rescan(): void;
 }
 
@@ -67,9 +75,13 @@ export function useAudio(): Audio {
     backend.setLevels(patch).then((settings) => setSnapshot((s) => s && { ...s, settings }));
   }, []);
 
+  const setHotkeys = useCallback((patch: HotkeyPatch) => {
+    backendRef.current?.setHotkeySettings(patch).then(setSnapshot);
+  }, []);
+
   const rescan = useCallback(() => {
     backendRef.current?.rescanDevices().then(setSnapshot);
   }, []);
 
-  return { snapshot, status, levels, setDevices, setLevels, rescan };
+  return { snapshot, status, levels, setDevices, setLevels, setHotkeys, rescan };
 }

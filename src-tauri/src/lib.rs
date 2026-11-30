@@ -1,8 +1,10 @@
 //! Tauri shell: wires the React UI to the Rust audio engine.
 
+mod hotkeys;
 mod library;
 mod settings;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -10,6 +12,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use soundpad_audio::{AudioEngine, DeviceList, DeviceSelection, EngineStatus, PlayOptions, Route};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use hotkeys::Action;
 
 use library::{ImportResult, Library, RepeatMode, SoundEntry, SoundView};
 use settings::{settings_path, Settings};
@@ -25,6 +30,10 @@ struct AppState {
     path: PathBuf,
     /// Why audio could not start, shown in the UI until the next successful start.
     start_error: Mutex<Option<String>>,
+    /// Registered shortcut id → what it does.
+    hotkey_actions: Mutex<HashMap<u32, Action>>,
+    /// Sound id (or "stopAll") → why its shortcut is not active.
+    hotkey_errors: Mutex<HashMap<String, String>>,
 }
 
 impl AppState {
@@ -60,6 +69,53 @@ impl AppState {
     }
 }
 
+/// Re-registers every global shortcut from the settings and the library.
+fn sync_hotkeys(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let sounds = state
+        .library
+        .lock()
+        .map(|l| l.hotkeys())
+        .unwrap_or_default();
+    let (actions, errors) = if settings.hotkeys_enabled {
+        let mut plan = hotkeys::plan(
+            settings.stop_all_hotkey.as_deref(),
+            sounds
+                .iter()
+                .map(|(id, name, key)| (id.as_str(), name.as_str(), key.as_deref())),
+        );
+        let actions = hotkeys::apply(app, &mut plan);
+        (actions, plan.errors)
+    } else {
+        let _ = app.global_shortcut().unregister_all();
+        (HashMap::new(), HashMap::new())
+    };
+    if let Ok(mut a) = state.hotkey_actions.lock() {
+        *a = actions;
+    };
+    if let Ok(mut e) = state.hotkey_errors.lock() {
+        *e = errors;
+    };
+}
+
+fn on_hotkey(app: &AppHandle, id: u32) {
+    let state = app.state::<AppState>();
+    let action = state
+        .hotkey_actions
+        .lock()
+        .ok()
+        .and_then(|a| a.get(&id).cloned());
+    let result = match action {
+        Some(Action::Sound(sound)) => trigger(&state, &sound),
+        Some(Action::StopAll) => lock(&state.engine).map(|mut e| e.stop_all()),
+        None => Ok(()),
+    };
+    if let Err(e) = result {
+        log::warn!("hotkey action failed: {e}");
+    }
+}
+
 /// Everything the UI needs on startup or after a device change.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +125,7 @@ struct Snapshot {
     /// The devices actually in use after resolving defaults.
     active: DeviceSelection,
     error: Option<String>,
+    hotkey_errors: HashMap<String, String>,
 }
 
 fn snapshot(state: &AppState) -> Snapshot {
@@ -80,6 +137,11 @@ fn snapshot(state: &AppState) -> Snapshot {
         settings,
         active,
         error: state.start_error.lock().ok().and_then(|e| e.clone()),
+        hotkey_errors: state
+            .hotkey_errors
+            .lock()
+            .map(|e| e.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -175,9 +237,24 @@ fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
     m.lock().map_err(|e| e.to_string())
 }
 
+/// The sound grid plus why any shortcut is not active.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryState {
+    sounds: Vec<SoundView>,
+    hotkey_errors: HashMap<String, String>,
+}
+
+fn library_state(state: &AppState) -> Result<LibraryState, String> {
+    Ok(LibraryState {
+        sounds: lock(&state.library)?.list(),
+        hotkey_errors: lock(&state.hotkey_errors)?.clone(),
+    })
+}
+
 #[tauri::command]
-fn list_sounds(state: State<'_, AppState>) -> Result<Vec<SoundView>, String> {
-    Ok(lock(&state.library)?.list())
+fn list_sounds(state: State<'_, AppState>) -> Result<LibraryState, String> {
+    library_state(&state)
 }
 
 /// Copies and decodes files (drag and drop or "Adicionar").
@@ -189,21 +266,84 @@ async fn import_sounds(
     Ok(lock(&state.library)?.import(&paths))
 }
 
+/// Saves the editor. Returns the whole grid, since a shortcut may have moved.
 #[tauri::command]
-fn update_sound(sound: SoundEntry, state: State<'_, AppState>) -> Result<SoundView, String> {
+fn update_sound(
+    sound: SoundEntry,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LibraryState, String> {
     lock(&state.library)?
         .update(sound)
-        .ok_or_else(|| "som não encontrado".into())
+        .ok_or("som não encontrado")?;
+    sync_hotkeys(&app);
+    library_state(&state)
 }
 
 #[tauri::command]
-fn remove_sound(id: String, state: State<'_, AppState>) -> Result<(), String> {
-    let mut library = lock(&state.library)?;
-    if let Some((_, _, key)) = library.get(&id) {
-        lock(&state.engine)?.stop_sound(key);
+fn remove_sound(
+    id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LibraryState, String> {
+    {
+        let mut library = lock(&state.library)?;
+        if let Some((_, _, key)) = library.get(&id) {
+            lock(&state.engine)?.stop_sound(key);
+        }
+        library.remove(&id);
     }
-    library.remove(&id);
-    Ok(())
+    sync_hotkeys(&app);
+    library_state(&state)
+}
+
+/// Turns shortcuts off while the capture box listens, so pressing a key that is
+/// already a shortcut records it instead of playing a sound.
+#[tauri::command]
+fn pause_hotkeys(paused: bool, app: AppHandle) -> Result<(), String> {
+    if paused {
+        app.global_shortcut()
+            .unregister_all()
+            .map_err(|e| e.to_string())
+    } else {
+        sync_hotkeys(&app);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HotkeyPatch {
+    enabled: Option<bool>,
+    #[serde(default, deserialize_with = "some")]
+    stop_all: Option<Option<String>>,
+}
+
+#[tauri::command]
+fn set_hotkey_settings(
+    patch: HotkeyPatch,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Snapshot, String> {
+    let settings = {
+        let mut s = lock(&state.settings)?;
+        if let Some(v) = patch.enabled {
+            s.hotkeys_enabled = v;
+        }
+        if let Some(v) = patch.stop_all {
+            s.stop_all_hotkey = v.filter(|h| !h.trim().is_empty());
+        }
+        s.clone()
+    };
+    state.persist(&settings);
+    sync_hotkeys(&app);
+    Ok(snapshot(&state))
+}
+
+/// Checks a shortcut before saving it, so the capture box can explain a refusal.
+#[tauri::command]
+fn check_hotkey(accelerator: String) -> Result<(), String> {
+    hotkeys::parse(&accelerator).map(|_| ())
 }
 
 #[tauri::command]
@@ -223,8 +363,12 @@ fn sound_waveform(id: String, state: State<'_, AppState>) -> Result<Vec<f32>, St
 /// press while it plays restarts, stops or overlaps as the sound is set up.
 #[tauri::command]
 fn trigger_sound(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    trigger(&state, &id)
+}
+
+fn trigger(state: &AppState, id: &str) -> Result<(), String> {
     let library = lock(&state.library)?;
-    let (entry, sound, key) = library.get(&id).ok_or("som não carregado")?;
+    let (entry, sound, key) = library.get(id).ok_or("som não carregado")?;
     let mut engine = lock(&state.engine)?;
     let playing = engine.is_playing(key);
     match (playing, entry.on_repeat) {
@@ -298,6 +442,15 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        on_hotkey(app, shortcut.id());
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -315,10 +468,13 @@ pub fn run() {
                 settings: Mutex::new(settings.clone()),
                 path,
                 start_error: Mutex::new(None),
+                hotkey_actions: Mutex::new(HashMap::new()),
+                hotkey_errors: Mutex::new(HashMap::new()),
             };
             state.apply_levels(&settings);
             state.restart_audio(&settings);
             app.manage(state);
+            sync_hotkeys(app.handle());
             spawn_meter_loop(app.handle().clone());
             Ok(())
         })
@@ -337,7 +493,10 @@ pub fn run() {
             preview_sound,
             set_playing_volume,
             stop_sound,
-            stop_all
+            stop_all,
+            pause_hotkeys,
+            set_hotkey_settings,
+            check_hotkey
         ])
         .run(tauri::generate_context!())
         .expect("error while running SoundPad");
