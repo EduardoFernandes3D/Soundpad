@@ -1,13 +1,14 @@
-import { FolderClosed, Mic, Play, Settings as Cog, type LucideIcon } from "lucide-react";
+import { Compass, FolderClosed, Mic, Play, Settings as Cog, type LucideIcon } from "lucide-react";
 import { Logo } from "./Logo";
 import type { EngineStatus, Snapshot } from "../lib/types";
 
-export type Page = "soundpad" | "voz" | "biblioteca" | "config";
+export type Page = "soundpad" | "voz" | "biblioteca" | "explorar" | "config";
 
 const NAV: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "soundpad", label: "Soundpad", icon: Play },
   { id: "voz", label: "Voz", icon: Mic },
   { id: "biblioteca", label: "Biblioteca", icon: FolderClosed },
+  { id: "explorar", label: "Explorar", icon: Compass },
   { id: "config", label: "Configurações", icon: Cog },
 ];
 

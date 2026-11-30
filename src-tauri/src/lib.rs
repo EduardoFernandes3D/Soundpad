@@ -2,6 +2,7 @@
 
 mod hotkeys;
 mod library;
+mod myinstants;
 mod settings;
 mod tray;
 
@@ -290,6 +291,121 @@ pub(crate) fn stop_everything(app: &AppHandle) {
     if let Ok(mut engine) = app.state::<AppState>().engine.lock() {
         engine.stop_all();
     }
+}
+
+// ── explorar (Myinstants) ────────────────────────────────────────────────────
+
+/// Engine key for the "Explorar" preview (library sounds count up from 1).
+const WEB_PREVIEW_KEY: u64 = u64::MAX - 1;
+
+fn web_cache(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_cache_dir()
+        .map(|d| d.join("myinstants"))
+        .map_err(|e| e.to_string())
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn web_search(query: String, page: u32) -> Result<myinstants::SearchPage, String> {
+    blocking(move || myinstants::search(&query, page)).await
+}
+
+/// Plays a Myinstants sound in your headphones only (Discord does not hear it).
+/// Returns its length in ms.
+#[tauri::command]
+async fn web_preview(url: String, app: AppHandle) -> Result<u32, String> {
+    let cache = web_cache(&app)?;
+    let path = blocking(move || myinstants::fetch(&url, &cache)).await?;
+    let sound =
+        blocking(move || soundpad_audio::decode_file(&path).map_err(|e| e.to_string())).await?;
+    let state = app.state::<AppState>();
+    let mut engine = lock(&state.engine)?;
+    engine.stop_sound(WEB_PREVIEW_KEY);
+    engine.play(
+        WEB_PREVIEW_KEY,
+        &sound,
+        PlayOptions {
+            volume: sound.analysis.suggested_volume,
+            start_ms: 0,
+            end_ms: None,
+            route: Route::HeadphonesOnly,
+        },
+    );
+    Ok(sound.analysis.duration_ms)
+}
+
+#[tauri::command]
+fn web_stop_preview(state: State<'_, AppState>) -> Result<(), String> {
+    lock(&state.engine)?.stop_sound(WEB_PREVIEW_KEY);
+    Ok(())
+}
+
+/// "Baixar": adds the sound to the library under its Myinstants title.
+/// Returns the new sound's id plus the grid.
+#[tauri::command]
+async fn web_add(url: String, title: String, app: AppHandle) -> Result<WebAdded, String> {
+    let cache = web_cache(&app)?;
+    let file_title = title.clone();
+    let staged = blocking(move || {
+        let downloaded = myinstants::fetch(&url, &cache)?;
+        let ext = downloaded
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("mp3")
+            .to_string();
+        let dir = cache.join("add");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let base = myinstants::safe_file_name(&file_title);
+        let staged = dir.join(format!(
+            "{}.{ext}",
+            base.trim_end_matches(&format!(".{ext}"))
+        ));
+        std::fs::copy(&downloaded, &staged).map_err(|e| e.to_string())?;
+        Ok(staged)
+    })
+    .await?;
+
+    let state = app.state::<AppState>();
+    let id = {
+        let mut library = lock(&state.library)?;
+        let result = library.import(std::slice::from_ref(&staged));
+        let _ = std::fs::remove_file(&staged);
+        if let Some(failed) = result.failed.first() {
+            return Err(failed.error.clone());
+        }
+        let added = result
+            .added
+            .into_iter()
+            .next()
+            .ok_or("o som não foi adicionado")?;
+        let title = title.trim();
+        if !title.is_empty() && title != added.entry.name {
+            library.update(library::SoundEntry {
+                name: title.chars().take(60).collect(),
+                ..added.entry.clone()
+            });
+        }
+        added.entry.id
+    };
+    Ok(WebAdded {
+        id,
+        library: library_state(&state)?,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebAdded {
+    id: String,
+    library: LibraryState,
 }
 
 // ── app preferences ──────────────────────────────────────────────────────────
@@ -684,7 +800,11 @@ pub fn run() {
             detect_key,
             set_app_prefs,
             get_autostart,
-            set_autostart
+            set_autostart,
+            web_search,
+            web_preview,
+            web_stop_preview,
+            web_add
         ])
         .run(tauri::generate_context!())
         .expect("error while running SoundPad");

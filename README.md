@@ -13,7 +13,8 @@ The UI is in Brazilian Portuguese. The design lives in Paper ("SoundPad — Dark
 | 3 | Global hotkeys: per-sound shortcuts, "Parar tudo" shortcut, conflict and "taken by another app" warnings | done, testing on Windows |
 | 4 | Voice effects and autotune: autotune with key, strength and humanize, Robô, Voz grave, Voz aguda, Eco, live pitch graph, key detection, presets | done, testing on Windows |
 | 5 | Polish: tray icon (close to tray, Parar tudo, voice on/off), start with Windows, Biblioteca list with favorites, first-run guide, installer details | done, testing on Windows |
-| 6 | Logi Options+ mouse buttons | next (after the Myinstants browser) |
+| 5b | Explorar: search Myinstants, preview in the headphones, add to the library and set a hotkey | done, testing on Windows |
+| 6 | Logi Options+ mouse buttons | next |
 
 ## Using it
 

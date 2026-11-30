@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BottomBar } from "./components/BottomBar";
 import { Sidebar, type Page } from "./components/Sidebar";
+import { ExplorePage } from "./pages/ExplorePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SetupGuide } from "./components/SetupGuide";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -38,6 +39,7 @@ export function App() {
         {page === "soundpad" && <SoundpadPage audio={audio} sounds={sounds} />}
         {page === "voz" && <VoicePage audio={audio} />}
         {page === "biblioteca" && <LibraryPage sounds={sounds} />}
+        {page === "explorar" && <ExplorePage sounds={sounds} />}
         {page === "config" && <SettingsPage audio={audio} sounds={sounds} />}
         </div>
         <BottomBar audio={audio} />

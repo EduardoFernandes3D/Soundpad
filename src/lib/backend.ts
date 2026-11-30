@@ -15,6 +15,8 @@ import type {
   Snapshot,
   SoundEntry,
   VoiceSettings,
+  WebAdded,
+  WebSearchPage,
 } from "./types";
 
 /** Drag-and-drop of files onto the window. */
@@ -65,6 +67,13 @@ export interface Backend {
   setAutostart(enabled: boolean): Promise<boolean>;
   /** Settings changed outside the window (tray menu). */
   onSettings(cb: (settings: Settings) => void): Promise<() => void>;
+
+  /** Myinstants search; an empty query lists what's popular in Brazil. */
+  webSearch(query: string, page: number): Promise<WebSearchPage>;
+  /** Plays in the headphones only. Resolves with the length in ms. */
+  webPreview(audioUrl: string): Promise<number>;
+  webStopPreview(): Promise<void>;
+  webAdd(audioUrl: string, title: string): Promise<WebAdded>;
 }
 
 export const SOUND_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "m4a", "aac", "aif", "aiff", "opus"];
@@ -103,6 +112,10 @@ async function tauriBackend(): Promise<Backend> {
     setAppPrefs: (patch) => invoke("set_app_prefs", { patch }),
     getAutostart: () => invoke("get_autostart"),
     setAutostart: (enabled) => invoke("set_autostart", { enabled }),
+    webSearch: (query, page) => invoke("web_search", { query, page }),
+    webPreview: (url) => invoke("web_preview", { url }),
+    webStopPreview: () => invoke("web_stop_preview"),
+    webAdd: (url, title) => invoke("web_add", { url, title }),
     onSettings: (cb) => listen<Settings>("settings://changed", (e) => cb(e.payload)),
     pickSoundFiles: async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");

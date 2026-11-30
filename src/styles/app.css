@@ -1837,3 +1837,108 @@ button.empty-sounds:hover {
 .hint.ok {
   color: var(--green);
 }
+
+/* ── explorar (Myinstants) ──────────────────────────────── */
+
+.explore-search {
+  display: flex;
+  gap: 12px;
+}
+
+.search.big {
+  flex: 1;
+  width: auto;
+  padding: 12px 16px;
+}
+
+.search.big input {
+  font-size: 15px;
+}
+
+.web-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.web-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--raised);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+.web-tile.playing {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+
+.web-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--red);
+  color: #fff;
+}
+
+.web-tile.playing .web-play {
+  background: var(--accent);
+}
+
+.web-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.web-error {
+  overflow: hidden;
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.web-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.button.small {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.center {
+  align-self: center;
+  text-align: center;
+}
+
+.hint.small {
+  font-size: 12px;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
