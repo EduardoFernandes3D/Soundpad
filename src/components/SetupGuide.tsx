@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Cable, Check, Mic, MonitorDown, RefreshCw } from "lucide-react";
+import { getBackend } from "../lib/backend";
+import { Cable, Check, Download, Loader2, Mic, MonitorDown, RefreshCw } from "lucide-react";
 import { BarMeter } from "./Meters";
 import { DeviceSelect } from "./DeviceSelect";
 import { DiscordSteps } from "./DiscordSteps";
@@ -11,6 +12,17 @@ const STEPS = ["Cabo virtual", "Microfone", "Discord"] as const;
 export function SetupGuide({ audio, onDone }: { audio: Audio; onDone(): void }) {
   const [step, setStep] = useState(0);
   const [heard, setHeard] = useState(false);
+  const [install, setInstall] = useState<"idle" | "working" | "started" | { error: string }>("idle");
+
+  const installCable = async () => {
+    setInstall("working");
+    try {
+      await (await getBackend()).installVbCable();
+      setInstall("started");
+    } catch (e) {
+      setInstall({ error: String(e) });
+    }
+  };
   const { snapshot, levels, status } = audio;
 
   // "Fale algo": done once the mic clearly moved.
@@ -48,20 +60,49 @@ export function SetupGuide({ audio, onDone }: { audio: Audio; onDone(): void }) 
                   : "Cabo virtual não encontrado."}
               </span>
             </div>
-            {!hasCable && (
+            {!hasCable && install !== "started" && (
+              <div className="install-cable">
+                <button className="button accent" disabled={install === "working"} onClick={installCable}>
+                  {install === "working" ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
+                  {install === "working" ? "Baixando o VB-Cable…" : "Instalar VB-Cable"}
+                </button>
+                <span className="hint">Baixa o instalador oficial da VB-Audio e abre ele para você.</span>
+              </div>
+            )}
+            {!hasCable && install === "started" && (
               <ol className="steps">
                 <li>
-                  Baixe o <b>VB-Audio Virtual Cable</b> (grátis) em <b className="selectable">vb-audio.com/Cable</b>.
+                  No aviso do Windows, clique em <b>Sim</b>.
                 </li>
                 <li>
-                  Descompacte e rode <b>VBCABLE_Setup_x64.exe</b> como administrador. Clique em <b>Install Driver</b>.
+                  Na janela do VB-Cable, clique em <b>Install Driver</b> e espere a mensagem de sucesso.
                 </li>
-                <li>Reinicie o PC e abra o SoundPad de novo (ou clique em "Procurar de novo").</li>
+                <li>
+                  <b>Reinicie o PC</b> e abra o SoundPad de novo.
+                </li>
               </ol>
+            )}
+            {!hasCable && typeof install === "object" && (
+              <>
+                <div className="warn error">{install.error}</div>
+                <ol className="steps">
+                  <li>
+                    Baixe o <b>VB-Audio Virtual Cable</b> em <b className="selectable">vb-audio.com/Cable</b>.
+                  </li>
+                  <li>
+                    Descompacte e rode <b>VBCABLE_Setup_x64.exe</b> como administrador. Clique em <b>Install Driver</b>.
+                  </li>
+                  <li>Reinicie o PC e abra o SoundPad de novo (ou clique em "Procurar de novo").</li>
+                </ol>
+              </>
             )}
             <p className="hint">
               O cabo virtual é um "fio" dentro do PC: o SoundPad toca nele, e o Discord escuta dele como se fosse um
               microfone.
+            </p>
+            <p className="hint small">
+              O VB-CABLE é um programa da VB-Audio (<span className="selectable">www.vb-cable.com</span>). É
+              donationware: grátis para usar, e doações para eles são bem-vindas.
             </p>
             {!hasCable && (
               <button className="button ghost" onClick={audio.rescan}>

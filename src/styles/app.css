@@ -2029,3 +2029,13 @@ button.empty-sounds:hover {
   grid-template-columns: 200px minmax(0, 320px) auto;
   justify-content: start;
 }
+
+.install-cable {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.setup-body p.hint {
+  margin: 0;
+}
