@@ -4,6 +4,12 @@ A Windows soundboard and autotune for Discord. SoundPad reads your mic, mixes in
 
 The UI is in Brazilian Portuguese. The design lives in Paper ("SoundPad — Dark UI") and the build plan in the "SoundPad — plano do app" doc.
 
+## Instalar (para amigos)
+
+Baixe o instalador mais recente em **[Releases](https://github.com/EduardoFernandes3D/Soundpad/releases/latest)** e abra. Na primeira vez, o guia do SoundPad instala o VB-Cable (o cabo virtual da VB-Audio, donationware) com um botão. Depois, reinicie o PC e escolha **CABLE Output** como microfone no Discord.
+
+To publish a new version: bump `version` in `src-tauri/tauri.conf.json`, then push a tag like `v0.2.0`. The Release workflow builds the installer and publishes it.
+
 ## Status
 
 | Phase | What | State |

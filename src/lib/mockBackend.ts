@@ -206,6 +206,9 @@ export function createMockBackend(): Backend {
     getAutostart: async () => autostart,
     setAutostart: async (enabled) => (autostart = enabled),
     onSettings: async () => () => {},
+    installVbCable: async () => {
+      await new Promise((r) => setTimeout(r, 800));
+    },
     // In the browser, F13/F14/F15 pretend to be the mouse buttons.
     onHotkeyFired: async (cb) => {
       const onKey = (e: KeyboardEvent) => {

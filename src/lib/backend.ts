@@ -75,6 +75,8 @@ export interface Backend {
   webStopPreview(): Promise<void>;
   webAdd(audioUrl: string, title: string): Promise<WebAdded>;
 
+  /** Downloads VB-Audio's official VB-Cable pack and starts its setup as admin. */
+  installVbCable(): Promise<void>;
   /** A global shortcut fired: the sound id, or "stopAll". */
   onHotkeyFired(cb: (id: string) => void): Promise<() => void>;
 }
@@ -119,6 +121,7 @@ async function tauriBackend(): Promise<Backend> {
     webPreview: (url) => invoke("web_preview", { url }),
     webStopPreview: () => invoke("web_stop_preview"),
     webAdd: (url, title) => invoke("web_add", { url, title }),
+    installVbCable: () => invoke("install_vb_cable"),
     onHotkeyFired: (cb) => listen<string>("hotkey://fired", (e) => cb(e.payload)),
     onSettings: (cb) => listen<Settings>("settings://changed", (e) => cb(e.payload)),
     pickSoundFiles: async () => {

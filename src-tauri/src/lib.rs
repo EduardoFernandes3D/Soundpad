@@ -5,6 +5,7 @@ mod library;
 mod myinstants;
 mod settings;
 mod tray;
+mod vbcable;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -417,6 +418,24 @@ struct WebAdded {
     library: LibraryState,
 }
 
+// ── VB-Cable ─────────────────────────────────────────────────────────────────
+
+/// First-run guide "Instalar VB-Cable": downloads VB-Audio's official pack and
+/// starts its setup (Windows asks for permission; the user clicks Install Driver).
+#[tauri::command]
+async fn install_vb_cable(app: AppHandle) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("vbcable");
+    blocking(move || {
+        let setup = vbcable::prepare(&dir)?;
+        vbcable::run_as_admin(&setup)
+    })
+    .await
+}
+
 // ── app preferences ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
@@ -813,7 +832,8 @@ pub fn run() {
             web_search,
             web_preview,
             web_stop_preview,
-            web_add
+            web_add,
+            install_vb_cable
         ])
         .run(tauri::generate_context!())
         .expect("error while running SoundPad");
